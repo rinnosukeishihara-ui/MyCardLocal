@@ -1,0 +1,2065 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MyCard Local - 外部送信なし・個人用OCR名刺管理</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Tesseract.js v5 (ブラウザ内完結ローカルOCRエンジン) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans JP', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    .card-elevation {
+      box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.06), 0 4px 12px -2px rgba(15, 23, 42, 0.04);
+    }
+    .card-elevation:hover {
+      box-shadow: 0 12px 24px -6px rgba(15, 23, 42, 0.1), 0 4px 10px -4px rgba(15, 23, 42, 0.05);
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- ヘッダー -->
+  <header class="bg-white/95 backdrop-blur border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-sm">
+          <i data-lucide="shield-check" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-bold tracking-tight text-slate-900 leading-none">MyCard Local</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              外部AI送信ゼロ
+            </span>
+          </div>
+          <p id="syncStatusSub" class="text-[11px] text-slate-500 mt-0.5 hidden sm:block">ブラウザ内OCR・個人用名刺管理</p>
+        </div>
+      </div>
+
+      <!-- 右側アクションボタン -->
+      <div class="flex items-center gap-2">
+        <button id="syncNowBtn" type="button" class="hidden inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-brand-700 bg-brand-50 border border-brand-200 rounded-xl hover:bg-brand-100 transition-colors" title="スプレッドシートと今すぐ同期">
+          <i data-lucide="refresh-cw" id="syncIcon" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">同期</span>
+        </button>
+
+        <button id="openSettingsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors" title="スマホ・PC同期設定">
+          <i data-lucide="settings" class="w-4 h-4 text-slate-500"></i>
+          <span class="hidden sm:inline">同期設定</span>
+        </button>
+
+        <button id="exportCsvBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors" title="CSVダウンロード">
+          <i data-lucide="download" class="w-4 h-4 text-slate-500"></i>
+          <span class="hidden md:inline">CSV</span>
+        </button>
+
+        <button id="openAddModalBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-brand-600 rounded-xl hover:bg-brand-700 shadow-sm transition-colors">
+          <i data-lucide="camera" class="w-4 h-4"></i>
+          <span>名刺を追加</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- スマホ・PC連携案内バナー（同期URL未設定時のみ表示） -->
+  <div id="setupBanner" class="hidden bg-slate-900 text-slate-100 border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+      <div class="flex items-start sm:items-center gap-2">
+        <i data-lucide="lock" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5 sm:mt-0"></i>
+        <span>APIキー不要で今すぐOCR読み取りが使えます。スマホとパソコンを連携する場合は<strong>「同期設定」</strong>から自分のスプレッドシートURLを登録してください。</span>
+      </div>
+      <button id="bannerOpenSettingsBtn" type="button" class="self-end sm:self-auto shrink-0 px-3 py-1.5 rounded-lg bg-white text-slate-900 font-semibold hover:bg-slate-100 transition-colors">
+        同期設定を開く
+      </button>
+    </div>
+  </div>
+
+  <!-- メインコンテンツ -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    <!-- 検索・並び替え・表示切替バー -->
+    <section class="bg-white border border-slate-200 rounded-2xl p-4 mb-6 shadow-sm space-y-4">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="relative flex-1 max-w-xl">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input id="searchInput" type="text" placeholder="氏名・会社名・ふりがな・電話・メモで検索..." class="w-full pl-10 pr-9 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition-all" />
+          <button id="clearSearchBtn" type="button" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 rounded-lg" aria-label="検索をクリア">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between md:justify-end gap-3">
+          <p class="text-xs sm:text-sm text-slate-500">
+            全 <span id="cardCount" class="font-bold text-slate-800">0</span> 枚
+          </p>
+
+          <select id="sortSelect" aria-label="並び替え" class="pl-3 pr-8 py-2 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/30 cursor-pointer">
+            <option value="updated">登録が新しい順</option>
+            <option value="name_asc">氏名 五十音順</option>
+            <option value="company_asc">会社名 五十音順</option>
+          </select>
+
+          <div class="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200" role="group">
+            <button id="gridViewBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all bg-white text-brand-700 shadow-sm">
+              <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+              <span>カード</span>
+            </button>
+            <button id="listViewBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all text-slate-600 hover:text-slate-900">
+              <i data-lucide="list" class="w-3.5 h-3.5"></i>
+              <span>リスト</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- タグ絞り込み -->
+      <div class="flex items-center gap-2 overflow-x-auto pb-1 -mb-1" id="tagFilterContainer"></div>
+    </section>
+
+    <!-- 名刺カード一覧 -->
+    <section id="cardsContainer" aria-live="polite"></section>
+
+    <!-- 該当なし表示 -->
+    <section id="emptyState" class="hidden py-16 px-4 text-center bg-white border border-dashed border-slate-300 rounded-2xl">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center mb-4">
+        <i data-lucide="id-card" class="w-7 h-7"></i>
+      </div>
+      <h2 class="text-base font-bold text-slate-800">表示できる名刺がありません</h2>
+      <p class="text-sm text-slate-500 mt-1">右上の「名刺を追加」からカメラで撮影してOCR登録してみましょう。</p>
+      <div class="mt-5 flex items-center justify-center gap-3">
+        <button id="emptyResetBtn" type="button" class="hidden inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 transition-colors">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          <span>検索条件をリセット</span>
+        </button>
+        <button id="emptyAddBtn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-brand-600 rounded-xl hover:bg-brand-700 shadow-sm transition-colors">
+          <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+          <span>名刺を撮影して登録</span>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- フッター -->
+  <footer class="border-t border-slate-200 bg-white mt-auto">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <p>MyCard Local — 文字認識と切り抜きは端末ブラウザ内で完結し、外部AIサーバーへ送信されません。</p>
+      <button id="restoreSampleBtn" type="button" class="text-slate-400 hover:text-slate-600 underline underline-offset-2">サンプル名刺を復元</button>
+    </div>
+  </footer>
+
+  <!-- 詳細表示モーダル -->
+  <div id="detailModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+    <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="relative bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 text-white p-6">
+        <button id="closeDetailBtn" type="button" class="absolute top-4 right-4 p-2 rounded-xl text-slate-300 hover:text-white hover:bg-white/10 transition-colors" aria-label="閉じる">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+        <div id="detailTagBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-white/15 text-emerald-100 mb-2.5"></div>
+        <p id="detailCompany" class="text-xs sm:text-sm text-slate-300 font-medium"></p>
+        <h2 id="detailName" class="text-2xl font-bold tracking-tight mt-0.5"></h2>
+        <p id="detailNameKana" class="text-xs text-slate-400 mt-0.5"></p>
+        <p id="detailDeptRole" class="text-xs sm:text-sm text-slate-200 mt-2"></p>
+      </div>
+
+      <div class="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1">
+        <!-- 名刺画像データ表示欄 -->
+        <div id="detailImageSection" class="hidden">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-semibold text-slate-500 flex items-center gap-1">
+              <i data-lucide="image" class="w-3.5 h-3.5"></i>
+              保存された名刺画像（タップで拡大）
+            </span>
+          </div>
+          <div id="detailImageZoomBtn" class="relative group cursor-zoom-in rounded-xl overflow-hidden border border-slate-200 bg-slate-100 flex items-center justify-center p-2">
+            <img id="detailCardImage" src="" alt="名刺画像" class="max-h-52 w-auto object-contain rounded-lg shadow-sm transition-transform group-hover:scale-[1.01]" />
+            <span class="absolute bottom-2.5 right-2.5 bg-slate-900/75 text-white text-[10px] px-2 py-1 rounded-md flex items-center gap-1 opacity-80 group-hover:opacity-100">
+              <i data-lucide="maximize-2" class="w-3 h-3"></i>拡大
+            </span>
+          </div>
+        </div>
+
+        <!-- 電話・メール・地図ショートカット -->
+        <div id="detailQuickActions" class="grid grid-cols-3 gap-2.5"></div>
+
+        <!-- 各種連絡先 -->
+        <div class="space-y-2.5" id="detailInfoList"></div>
+
+        <!-- メモ欄 -->
+        <div id="detailMemoWrap" class="hidden bg-amber-50/70 border border-amber-200/80 rounded-xl p-4">
+          <h3 class="text-xs font-semibold text-amber-800 mb-1.5 flex items-center gap-1.5">
+            <i data-lucide="sticky-note" class="w-3.5 h-3.5 text-amber-600"></i>
+            メモ・備考
+          </h3>
+          <p id="detailMemo" class="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed"></p>
+        </div>
+      </div>
+
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
+        <button id="detailDeleteBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 rounded-xl transition-colors">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+          <span>削除</span>
+        </button>
+        <button id="detailEditBtn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-brand-600 hover:bg-brand-700 rounded-xl shadow-sm transition-colors">
+          <i data-lucide="pencil" class="w-4 h-4"></i>
+          <span>編集する</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 画像拡大モーダル -->
+  <div id="imageLightbox" class="fixed inset-0 z-[80] hidden items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm cursor-zoom-out">
+    <button id="closeLightboxBtn" type="button" class="absolute top-4 right-4 p-2.5 rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors" aria-label="閉じる">
+      <i data-lucide="x" class="w-6 h-6"></i>
+    </button>
+    <img id="lightboxImg" src="" alt="名刺拡大画像" class="max-w-full max-h-[88vh] object-contain rounded-xl shadow-2xl" />
+  </div>
+
+  <!-- 新規登録・編集モーダル -->
+  <div id="formModal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+    <div class="bg-white w-full max-w-xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-5 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <h2 id="formModalTitle" class="text-base sm:text-lg font-bold text-slate-900">名刺を新規登録</h2>
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <i data-lucide="shield" class="w-3 h-3"></i>端末内OCR
+          </span>
+        </div>
+        <button id="closeFormBtn" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="cardForm" class="p-5 sm:p-6 overflow-y-auto space-y-4 flex-1">
+        <input type="hidden" id="cardId" />
+
+        <!-- カメラ撮影 ＆ ローカル自動切り抜き・OCRエリア -->
+        <div class="bg-gradient-to-br from-emerald-50/90 via-teal-50/40 to-slate-50 border border-emerald-200 rounded-2xl p-4 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-start gap-2.5">
+              <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+                <i data-lucide="scan-text" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <p class="text-sm font-bold text-slate-900">ローカルOCR認識 ＆ 名刺サイズ自動切り抜き</p>
+                <p class="text-xs text-slate-600 mt-0.5">明るい場所で名刺と背景の色が分かれる机の上で真上から撮ると高精度に認識します。</p>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+              <label class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold text-white bg-brand-600 rounded-xl hover:bg-brand-700 shadow-sm cursor-pointer transition-colors">
+                <i data-lucide="camera" class="w-4 h-4"></i>
+                <span>カメラで撮影</span>
+                <input id="cameraInput" type="file" accept="image/*" capture="environment" class="hidden" />
+              </label>
+              <label class="inline-flex items-center justify-center gap-1 px-3 py-2.5 text-xs font-semibold text-brand-700 bg-white border border-brand-200 rounded-xl hover:bg-brand-50 cursor-pointer transition-colors" title="アルバムやPCから画像を選択">
+                <i data-lucide="folder-open" class="w-4 h-4"></i>
+                <span>画像選択</span>
+                <input id="fileInput" type="file" accept="image/*" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <!-- OCR進捗バー表示 -->
+          <div id="scanStatus" class="hidden pt-3 border-t border-emerald-200/70 space-y-1.5">
+            <div class="flex items-center justify-between text-xs font-semibold text-brand-700">
+              <span class="flex items-center gap-2">
+                <span class="inline-block w-3.5 h-3.5 border-2 border-brand-600 border-t-transparent rounded-full animate-spin shrink-0"></span>
+                <span id="scanStatusText">ブラウザ内で文字を解析しています...</span>
+              </span>
+              <span id="scanProgressPct" class="text-[11px] font-bold">0%</span>
+            </div>
+            <div class="w-full h-1.5 bg-emerald-100 rounded-full overflow-hidden">
+              <div id="scanProgressBar" class="h-full bg-brand-600 transition-all duration-200" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- 切り抜きされた名刺画像のプレビュー＆微調整欄 -->
+          <div id="croppedPreviewWrap" class="hidden pt-3 border-t border-emerald-200/70 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <i data-lucide="crop" class="w-3.5 h-3.5 text-brand-600"></i>
+                データ欄に入る名刺画像
+                <span id="croppedSizeLabel" class="text-[10px] font-normal text-slate-500"></span>
+              </span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="toggleOriginalImgBtn" type="button" class="hidden px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors">
+                  全体画像に切替
+                </button>
+                <button id="rotateImgBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors" title="90度回転">
+                  <i data-lucide="rotate-cw" class="w-3 h-3"></i>90°回転
+                </button>
+                <button id="rerunOcrBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-brand-700 bg-white border border-brand-300 rounded-lg hover:bg-brand-50 transition-colors" title="今の向きで文字を再認識">
+                  <i data-lucide="refresh-cw" class="w-3 h-3"></i>再OCR
+                </button>
+                <button id="removeImgBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-red-600 bg-white border border-red-200 rounded-lg hover:bg-red-50 transition-colors" title="画像をクリア">
+                  <i data-lucide="x" class="w-3 h-3"></i>削除
+                </button>
+              </div>
+            </div>
+            <div class="bg-white/90 border border-slate-200 rounded-xl p-2 flex items-center justify-center">
+              <img id="croppedPreviewImg" src="" alt="切り抜き名刺プレビュー" class="max-h-44 w-auto object-contain rounded-lg shadow-sm" />
+            </div>
+          </div>
+
+          <!-- 読み取った生テキストからワンタップで項目に流し込める補助パネル -->
+          <details id="ocrRawHelper" class="hidden bg-white/90 border border-emerald-200 rounded-xl p-3 text-xs">
+            <summary class="font-semibold text-slate-700 cursor-pointer select-none flex items-center justify-between">
+              <span class="flex items-center gap-1.5">
+                <i data-lucide="mouse-pointer-click" class="w-3.5 h-3.5 text-brand-600"></i>
+                読み取りテキスト一覧（タップで項目へコピー・修正補助）
+              </span>
+              <span class="text-[11px] font-normal text-brand-700 underline">開く</span>
+            </summary>
+            <div class="mt-2.5 space-y-2">
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                <span>流し込み先：</span>
+                <select id="chipTargetSelect" class="px-2 py-1 border border-slate-300 rounded-lg bg-slate-50 text-xs font-medium text-slate-800">
+                  <option value="inputName">氏名</option>
+                  <option value="inputCompany">会社名</option>
+                  <option value="inputDepartment">部署</option>
+                  <option value="inputRole">役職</option>
+                  <option value="inputPhone">電話番号</option>
+                  <option value="inputEmail">メール</option>
+                  <option value="inputAddress">住所</option>
+                  <option value="inputMemo">メモ（追記）</option>
+                </select>
+                <span class="text-slate-400">を選んで下の行をタップ</span>
+              </div>
+              <div id="ocrLinesChips" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pt-1"></div>
+            </div>
+          </details>
+        </div>
+
+        <!-- 入力フォーム項目 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="inputName" class="block text-xs font-semibold text-slate-700 mb-1">氏名 <span class="text-red-500">*</span></label>
+            <input id="inputName" type="text" required placeholder="例: 山田 太郎" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+          </div>
+          <div>
+            <label for="inputTag" class="block text-xs font-semibold text-slate-700 mb-1">分類タグ</label>
+            <select id="inputTag" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500">
+              <option value="仕事・取引先">仕事・取引先</option>
+              <option value="交流会・知人">交流会・知人</option>
+              <option value="ショップ・施設">ショップ・施設</option>
+              <option value="その他">その他</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="inputNameKana" class="block text-xs font-semibold text-slate-700 mb-1">ふりがな（氏名）</label>
+            <input id="inputNameKana" type="text" placeholder="例: やまだ たろう" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+          </div>
+          <div>
+            <label for="inputCompanyKana" class="block text-xs font-semibold text-slate-700 mb-1">ふりがな（会社名）</label>
+            <input id="inputCompanyKana" type="text" placeholder="例: みらいでざいん" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+          </div>
+        </div>
+
+        <div>
+          <label for="inputCompany" class="block text-xs font-semibold text-slate-700 mb-1">会社名・屋号</label>
+          <input id="inputCompany" type="text" placeholder="例: 株式会社ミライデザイン" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="inputDepartment" class="block text-xs font-semibold text-slate-700 mb-1">部署</label>
+            <input id="inputDepartment" type="text" placeholder="例: 企画開発部" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+          </div>
+          <div>
+            <label for="inputRole" class="block text-xs font-semibold text-slate-700 mb-1">役職・肩書き</label>
+            <input id="inputRole" type="text" placeholder="例: 代表取締役" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="inputPhone" class="block text-xs font-semibold text-slate-700 mb-1">電話番号</label>
+            <input id="inputPhone" type="tel" placeholder="例: 090-1234-5678" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+          </div>
+          <div>
+            <label for="inputEmail" class="block text-xs font-semibold text-slate-700 mb-1">メールアドレス</label>
+            <input id="inputEmail" type="email" placeholder="例: yamada@example.jp" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+          </div>
+        </div>
+
+        <div>
+          <label for="inputAddress" class="block text-xs font-semibold text-slate-700 mb-1">住所</label>
+          <input id="inputAddress" type="text" placeholder="例: 〒100-0005 東京都千代田区丸の内1-1-1" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+        </div>
+
+        <div>
+          <label for="inputWebsite" class="block text-xs font-semibold text-slate-700 mb-1">Webサイト</label>
+          <input id="inputWebsite" type="url" placeholder="例: https://example.jp" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+        </div>
+
+        <div>
+          <label for="inputMemo" class="block text-xs font-semibold text-slate-700 mb-1">メモ・出会ったきっかけ</label>
+          <textarea id="inputMemo" rows="3" placeholder="出会った日や場所、話した内容などをメモ..." class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 resize-y"></textarea>
+        </div>
+      </form>
+
+      <div class="px-5 sm:px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+        <button id="cancelFormBtn" type="button" class="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors">キャンセル</button>
+        <button id="saveCardBtn" type="submit" form="cardForm" class="inline-flex items-center gap-1.5 px-5 py-2 text-sm font-semibold text-white bg-brand-600 rounded-xl hover:bg-brand-700 shadow-sm transition-colors">
+          <i data-lucide="check" class="w-4 h-4"></i>
+          <span id="saveCardBtnText">保存する</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 削除確認モーダル -->
+  <div id="deleteModal" class="fixed inset-0 z-[60] hidden items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+    <div class="bg-white w-full max-w-sm rounded-2xl shadow-xl border border-slate-200 p-6 text-center">
+      <div class="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-3">
+        <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+      </div>
+      <h3 class="text-base font-bold text-slate-900">この名刺を削除しますか？</h3>
+      <p class="text-sm text-slate-500 mt-1.5">
+        <span id="deleteTargetName" class="font-semibold text-slate-800"></span> さんの名刺と画像データを削除します。
+      </p>
+      <div class="mt-6 flex items-center justify-center gap-3">
+        <button id="cancelDeleteBtn" type="button" class="flex-1 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50">キャンセル</button>
+        <button id="confirmDeleteBtn" type="button" class="flex-1 px-4 py-2 text-sm font-semibold text-white bg-red-600 rounded-xl hover:bg-red-700 shadow-sm">削除する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- スマホ＆PC同期設定モーダル（APIキー不要） -->
+  <div id="settingsModal" class="fixed inset-0 z-[60] hidden items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+    <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="cloud" class="w-4 h-4 text-brand-600"></i>
+          スマホ・PC連携設定（外部AI送信なし）
+        </h2>
+        <button id="closeSettingsBtn" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 overflow-y-auto space-y-5 flex-1">
+        <div class="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3.5 text-xs text-emerald-950 leading-relaxed flex items-start gap-2.5">
+          <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"></i>
+          <div>
+            <strong>APIキーは不要です。</strong><br />
+            OCR（文字認識）と名刺サイズの切り抜きはすべてブラウザ内で動作するため、外部のAIサービスへ画像や個人情報が送信されることはありません。
+          </div>
+        </div>
+
+        <!-- Googleスプレッドシート連携URL -->
+        <div class="space-y-3">
+          <div>
+            <label for="inputGasUrl" class="block text-sm font-bold text-slate-800 mb-1">
+              Googleスプレッドシート連携URL（スマホ・PC同期用）
+            </label>
+            <input id="inputGasUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+            <p class="text-[11px] text-slate-500 mt-1">
+              スマホとパソコンの両方に自分のスプレッドシートURLを入れると、文字と軽量化された名刺画像が自動で同期されます（※未入力のままでも端末内だけで利用可能です）。
+            </p>
+          </div>
+
+          <!-- スプレッドシート連携用GASコードのワンクリックコピー -->
+          <details class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs" open>
+            <summary class="font-bold text-slate-800 cursor-pointer select-none flex items-center justify-between">
+              <span class="flex items-center gap-1.5">
+                <i data-lucide="file-code-2" class="w-4 h-4 text-brand-600"></i>
+                スプレッドシート連携URLの作り方・GASコードコピー
+              </span>
+              <span class="text-[11px] font-normal text-brand-700 underline">開閉</span>
+            </summary>
+            <div class="mt-3 space-y-2.5 text-slate-700 leading-relaxed">
+              <ol class="list-decimal list-inside space-y-1">
+                <li>自分のGoogleドライブで<strong>新しいGoogleスプレッドシート</strong>を作成します。</li>
+                <li>上部メニュー<strong>「拡張機能」＞「Apps Script」</strong>を開きます。</li>
+                <li>最初からある文字をすべて消し、下のボタンでコピーしたコードを貼り付けて保存（<code>Ctrl + S</code>）します。</li>
+                <li>右上<strong>「デプロイ」＞「新しいデプロイ」</strong>＞種類<strong>「ウェブアプリ」</strong>＞アクセスできるユーザーを<strong>「全員」</strong>にしてデプロイし、発行されたURLを上の欄に貼り付けます。</li>
+              </ol>
+              <button id="copyGasCodeBtn" type="button" class="w-full mt-2 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-xl shadow-sm transition-colors">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                <span>スプレッドシート連携用GASコードをコピーする</span>
+              </button>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+        <button id="clearSettingsBtn" type="button" class="px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 rounded-xl transition-colors">連携URLをクリア</button>
+        <div class="flex items-center gap-2">
+          <button id="cancelSettingsBtn" type="button" class="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50">キャンセル</button>
+          <button id="saveSettingsBtn" type="button" class="px-5 py-2 text-sm font-semibold text-white bg-brand-600 rounded-xl hover:bg-brand-700 shadow-sm">保存して適用</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知 -->
+  <div id="toast" class="fixed bottom-5 right-5 left-5 sm:left-auto z-[90] pointer-events-none opacity-0 translate-y-2 transition-all duration-200 flex justify-center sm:justify-end">
+    <div class="bg-slate-900 text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5 max-w-md">
+      <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+      <span id="toastMessage">保存しました</span>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 定数・ストレージ定義
+    // =========================================================================
+    const STORAGE_KEY = 'mycard_local_ocr_cards_v1';
+    const GAS_URL_STORAGE_KEY = 'mycard_local_ocr_gas_url';
+
+    const TAGS = ['すべて', '仕事・取引先', '交流会・知人', 'ショップ・施設', 'その他'];
+    const TAG_STYLES = {
+      '仕事・取引先': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      '交流会・知人': 'bg-blue-50 text-blue-700 border-blue-200',
+      'ショップ・施設': 'bg-amber-50 text-amber-700 border-amber-200',
+      'その他': 'bg-slate-100 text-slate-600 border-slate-200'
+    };
+
+    // スプレッドシートの1セル上限(50,000文字)を超えない安全なDataURL上限
+    const MAX_IMAGE_DATA_LENGTH = 43000;
+
+    // スプレッドシート連携用GASコード（画像列 imageData 対応）
+    const GAS_SCRIPT_TEMPLATE = `/**
+ * MyCard Local - 個人用OCR名刺管理（画像データ同期対応 GASスクリプト）
+ * 【貼り付け先】Googleスプレッドシート ＞ 拡張機能 ＞ Apps Script の「コード.gs」
+ */
+const SHEET_NAME = 'MyCards';
+const HEADERS = [
+  'id', 'name', 'nameKana', 'company', 'companyKana',
+  'department', 'role', 'phone', 'email', 'address',
+  'website', 'tag', 'memo', 'imageData', 'updatedAt'
+];
+
+function getOrCreateSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAME);
+    sheet.appendRow(HEADERS);
+    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold').setBackground('#ecfdf5');
+    sheet.setFrozenRows(1);
+  } else {
+    const currentHeaders = sheet.getRange(1, 1, 1, HEADERS.length).getValues()[0];
+    if (currentHeaders.indexOf('imageData') === -1) {
+      sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
+    }
+  }
+  return sheet;
+}
+
+function doGet() {
+  try {
+    const sheet = getOrCreateSheet();
+    const lastRow = sheet.getLastRow();
+    if (lastRow <= 1) return jsonOut({ status: 'ok', cards: [] });
+
+    const values = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();
+    const cards = values
+      .filter(r => r[0] !== '')
+      .map(r => {
+        const obj = {};
+        HEADERS.forEach((k, i) => {
+          obj[k] = k === 'updatedAt' ? (Number(r[i]) || 0) : String(r[i] ?? '');
+        });
+        return obj;
+      });
+    return jsonOut({ status: 'ok', cards });
+  } catch (err) {
+    return jsonOut({ status: 'error', message: err.message });
+  }
+}
+
+function doPost(e) {
+  try {
+    const body = JSON.parse(e.postData.contents || '{}');
+    const cards = Array.isArray(body.cards) ? body.cards : [];
+    const sheet = getOrCreateSheet();
+    const lastRow = sheet.getLastRow();
+    if (lastRow > 1) {
+      sheet.getRange(2, 1, lastRow - 1, HEADERS.length).clearContent();
+    }
+    if (cards.length > 0) {
+      const rows = cards.map(c => HEADERS.map(k => {
+        if (k === 'updatedAt') return Number(c[k]) || Date.now();
+        const val = String(c[k] ?? '');
+        return val.length > 49000 ? '' : val;
+      }));
+      sheet.getRange(2, 1, rows.length, HEADERS.length).setValues(rows);
+    }
+    return jsonOut({ status: 'ok', count: cards.length });
+  } catch (err) {
+    return jsonOut({ status: 'error', message: err.message });
+  }
+}
+
+function jsonOut(data) {
+  return ContentService.createTextOutput(JSON.stringify(data))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
+
+    // 初期サンプル名刺（SVGデータURL）
+    function createSampleCardSvg(company, name, role, sub) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="455" height="275" viewBox="0 0 455 275">
+        <rect width="455" height="275" rx="12" fill="#ffffff"/>
+        <rect x="24" y="24" width="40" height="6" rx="3" fill="#059669"/>
+        <text x="26" y="62" font-family="sans-serif" font-size="14" font-weight="bold" fill="#334155">${company}</text>
+        <text x="26" y="118" font-family="sans-serif" font-size="13" fill="#64748b">${role}</text>
+        <text x="26" y="152" font-family="sans-serif" font-size="28" font-weight="bold" fill="#0f172a">${name}</text>
+        <line x1="26" y1="188" x2="429" y2="188" stroke="#e2e8f0" stroke-width="1.5"/>
+        <text x="26" y="218" font-family="sans-serif" font-size="12" fill="#475569">${sub}</text>
+        <text x="26" y="242" font-family="sans-serif" font-size="10" fill="#10b981">LOCAL OCR PRIVACY PROTECTED</text>
+      </svg>`;
+      return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    }
+
+    const SAMPLE_CARDS = [
+      {
+        id: 'local-sample-1',
+        name: '佐藤 健太',
+        nameKana: 'さとう けんた',
+        company: '株式会社ネクストイノベーション',
+        companyKana: 'ねくすといのべーしょん',
+        department: '情報システム部',
+        role: 'マネージャー',
+        phone: '03-1234-5678',
+        email: 'k.sato@next-innov.example.jp',
+        address: '〒100-0005 東京都千代田区丸の内1-1-1',
+        website: 'https://next-innov.example.jp',
+        tag: '仕事・取引先',
+        memo: 'サンプル名刺です。「名刺を追加」から撮影すると、外部AIに送信せずブラウザ内のOCRだけで文字読み取り＆名刺枠の自動切り抜きを行います。',
+        imageData: createSampleCardSvg('株式会社ネクストイノベーション', '佐藤 健太', '情報システム部 マネージャー', 'TEL: 03-1234-5678 / k.sato@next-innov.example.jp'),
+        updatedAt: Date.now() - 3600 * 1000
+      }
+    ];
+
+    // =========================================================================
+    // 状態管理変数
+    // =========================================================================
+    let cards = [];
+    let selectedTag = 'すべて';
+    let searchQuery = '';
+    let sortBy = 'updated';
+    let currentView = 'grid';
+    let activeCardId = null;
+    let toastTimer = null;
+
+    // 編集中カードの高解像度キャンバス（再OCR・回転用）＆保存用軽量DataURL
+    let activeCropHighCanvas = null;
+    let backupFullHighCanvas = null;
+    let currentCroppedDataUrl = '';
+    let backupFullDataUrl = '';
+    let usingFullImage = false;
+    let isOcrRunning = false;
+
+    // DOM要素
+    const searchInput = document.getElementById('searchInput');
+    const clearSearchBtn = document.getElementById('clearSearchBtn');
+    const sortSelect = document.getElementById('sortSelect');
+    const gridViewBtn = document.getElementById('gridViewBtn');
+    const listViewBtn = document.getElementById('listViewBtn');
+    const tagFilterContainer = document.getElementById('tagFilterContainer');
+    const cardsContainer = document.getElementById('cardsContainer');
+    const emptyState = document.getElementById('emptyState');
+    const cardCount = document.getElementById('cardCount');
+    const detailModal = document.getElementById('detailModal');
+    const formModal = document.getElementById('formModal');
+    const deleteModal = document.getElementById('deleteModal');
+    const settingsModal = document.getElementById('settingsModal');
+    const imageLightbox = document.getElementById('imageLightbox');
+    const cardForm = document.getElementById('cardForm');
+
+    // =========================================================================
+    // 初期化・ローカル保存・スプレッドシート同期
+    // =========================================================================
+    function init() {
+      loadCards();
+      renderTagFilters();
+      renderCards();
+      bindEvents();
+      updateSyncIndicators();
+      if (getGasUrl()) {
+        syncFromSheet(false);
+      }
+    }
+
+    function getGasUrl() {
+      return (localStorage.getItem(GAS_URL_STORAGE_KEY) || '').trim();
+    }
+
+    function updateSyncIndicators() {
+      const hasGas = Boolean(getGasUrl());
+      document.getElementById('syncNowBtn').classList.toggle('hidden', !hasGas);
+      document.getElementById('setupBanner').classList.toggle('hidden', hasGas);
+      const sub = document.getElementById('syncStatusSub');
+      if (sub) {
+        sub.textContent = hasGas ? 'ブラウザ内OCR・スマホ＆PC同期オン' : 'ブラウザ内OCR（端末のみ保存）';
+      }
+    }
+
+    function loadCards() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            cards = parsed;
+            return;
+          }
+        }
+      } catch (e) {
+        console.error('Load error:', e);
+      }
+      cards = [...SAMPLE_CARDS];
+      saveCardsLocalOnly();
+    }
+
+    function saveCardsLocalOnly() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
+      } catch (e) {
+        console.error('Storage error:', e);
+        showToast('ブラウザの保存容量が上限に近づいています');
+      }
+    }
+
+    function saveCards() {
+      saveCardsLocalOnly();
+      if (getGasUrl()) {
+        syncToSheet();
+      }
+    }
+
+    async function syncFromSheet(showMessage = true) {
+      const url = getGasUrl();
+      if (!url) return;
+      const syncIcon = document.getElementById('syncIcon');
+      if (syncIcon) syncIcon.classList.add('animate-spin');
+
+      try {
+        const res = await fetch(url, { method: 'GET' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (data && data.status === 'ok' && Array.isArray(data.cards)) {
+          cards = data.cards;
+          saveCardsLocalOnly();
+          renderTagFilters();
+          renderCards();
+          if (showMessage) showToast('スプレッドシートから最新データを同期しました');
+        } else {
+          throw new Error(data?.message || 'データ形式エラー');
+        }
+      } catch (err) {
+        console.error('Sync GET error:', err);
+        if (showMessage) showToast('同期に失敗しました（連携URLを確認してください）');
+      } finally {
+        if (syncIcon) syncIcon.classList.remove('animate-spin');
+      }
+    }
+
+    async function syncToSheet() {
+      const url = getGasUrl();
+      if (!url) return;
+      const syncIcon = document.getElementById('syncIcon');
+      if (syncIcon) syncIcon.classList.add('animate-spin');
+
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ cards })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      } catch (err) {
+        console.error('Sync POST error:', err);
+        showToast('スプレッドシートへの同期保存に失敗しました');
+      } finally {
+        if (syncIcon) syncIcon.classList.remove('animate-spin');
+      }
+    }
+
+    // =========================================================================
+    // ブラウザ完結・名刺サイズの自動検出＆切り抜きアルゴリズム
+    // =========================================================================
+    function loadImageFromFile(file) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        const timer = setTimeout(() => {
+          URL.revokeObjectURL(url);
+          reject(new Error('画像の読み込みがタイムアウトしました'));
+        }, 12000);
+        img.onload = () => {
+          clearTimeout(timer);
+          URL.revokeObjectURL(url);
+          resolve(img);
+        };
+        img.onerror = () => {
+          clearTimeout(timer);
+          URL.revokeObjectURL(url);
+          reject(new Error('画像を読み込めませんでした'));
+        };
+        img.src = url;
+      });
+    }
+
+    function loadImageFromDataUrl(dataUrl) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('画像を読み込めませんでした'));
+        img.src = dataUrl;
+      });
+    }
+
+    function createWorkingCanvas(img, maxSide = 1400) {
+      let w = img.naturalWidth || img.width;
+      let h = img.naturalHeight || img.height;
+      if (w > maxSide || h > maxSide) {
+        if (w >= h) {
+          h = Math.round((h * maxSide) / w);
+          w = maxSide;
+        } else {
+          w = Math.round((w * maxSide) / h);
+          h = maxSide;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, w);
+      canvas.height = Math.max(1, h);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas;
+    }
+
+    /**
+     * 画像外周の背景色（机の色）を推定し、色差とエッジ強度から名刺の矩形領域を自動検出する
+     */
+    function detectCardBoundsLocally(sourceCanvas) {
+      const sampleMax = 260;
+      let sw = sourceCanvas.width;
+      let sh = sourceCanvas.height;
+      if (sw > sampleMax || sh > sampleMax) {
+        if (sw >= sh) {
+          sh = Math.max(20, Math.round((sh * sampleMax) / sw));
+          sw = sampleMax;
+        } else {
+          sw = Math.max(20, Math.round((sw * sampleMax) / sh));
+          sh = sampleMax;
+        }
+      }
+
+      const mini = document.createElement('canvas');
+      mini.width = sw;
+      mini.height = sh;
+      const ctx = mini.getContext('2d');
+      ctx.drawImage(sourceCanvas, 0, 0, sw, sh);
+      const data = ctx.getImageData(0, 0, sw, sh).data;
+
+      // 外周ピクセルから背景（机）の中央値RGBを算出
+      const rs = [], gs = [], bs = [];
+      const marginX = Math.max(2, Math.floor(sw * 0.04));
+      const marginY = Math.max(2, Math.floor(sh * 0.04));
+
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          if (x < marginX || x >= sw - marginX || y < marginY || y >= sh - marginY) {
+            const idx = (y * sw + x) * 4;
+            rs.push(data[idx]);
+            gs.push(data[idx + 1]);
+            bs.push(data[idx + 2]);
+          }
+        }
+      }
+      rs.sort((a, b) => a - b);
+      gs.sort((a, b) => a - b);
+      bs.sort((a, b) => a - b);
+      const mid = Math.floor(rs.length / 2);
+      const bgR = rs[mid] || 128;
+      const bgG = gs[mid] || 128;
+      const bgB = bs[mid] || 128;
+
+      // 各ピクセルの背景色との距離マスクを作成
+      const mask = new Uint8Array(sw * sh);
+      let fgCount = 0;
+      const diffThreshold = 68; // RGB合計差分のしきい値
+
+      for (let y = 1; y < sh - 1; y++) {
+        for (let x = 1; x < sw - 1; x++) {
+          const idx = (y * sw + x) * 4;
+          const colorDiff =
+            Math.abs(data[idx] - bgR) +
+            Math.abs(data[idx + 1] - bgG) +
+            Math.abs(data[idx + 2] - bgB);
+          if (colorDiff > diffThreshold) {
+            mask[y * sw + x] = 1;
+            fgCount++;
+          }
+        }
+      }
+
+      const totalPixels = sw * sh;
+      // 画面全体がほぼ同じ色、または既に画面いっぱいに名刺が写っている場合はクロップ不要
+      if (fgCount < totalPixels * 0.08 || fgCount > totalPixels * 0.92) {
+        return null;
+      }
+
+      // 行・列ごとの前景密度を計算し、ノイズを除外して名刺の上下左右端を特定
+      const rowCounts = new Float32Array(sh);
+      const colCounts = new Float32Array(sw);
+      for (let y = 0; y < sh; y++) {
+        let sum = 0;
+        for (let x = 0; x < sw; x++) sum += mask[y * sw + x];
+        rowCounts[y] = sum / sw;
+      }
+      for (let x = 0; x < sw; x++) {
+        let sum = 0;
+        for (let y = 0; y < sh; y++) sum += mask[y * sw + x];
+        colCounts[x] = sum / sh;
+      }
+
+      const rowThresh = 0.18;
+      const colThresh = 0.18;
+      let top = 0, bottom = sh - 1, left = 0, right = sw - 1;
+      while (top < sh && rowCounts[top] < rowThresh) top++;
+      while (bottom > top && rowCounts[bottom] < rowThresh) bottom--;
+      while (left < sw && colCounts[left] < colThresh) left++;
+      while (right > left && colCounts[right] < colThresh) right--;
+
+      const boxW = right - left;
+      const boxH = bottom - top;
+      const areaRatio = (boxW * boxH) / totalPixels;
+
+      // 極端に小さい領域やほぼ全体と同じ場合は全体画像を使う
+      if (boxW < sw * 0.25 || boxH < sh * 0.25 || areaRatio > 0.93) {
+        return null;
+      }
+
+      // わずかに余白（1.5%）を持たせて元キャンバスの座標へ変換
+      const padX = Math.round(sw * 0.015);
+      const padY = Math.round(sh * 0.015);
+      const x1 = Math.max(0, left - padX) / sw;
+      const y1 = Math.max(0, top - padY) / sh;
+      const x2 = Math.min(sw, right + padX) / sw;
+      const y2 = Math.min(sh, bottom + padY) / sh;
+
+      return {
+        sx: Math.round(x1 * sourceCanvas.width),
+        sy: Math.round(y1 * sourceCanvas.height),
+        sw: Math.max(1, Math.round((x2 - x1) * sourceCanvas.width)),
+        sh: Math.max(1, Math.round((y2 - y1) * sourceCanvas.height))
+      };
+    }
+
+    function cropCanvasByRect(sourceCanvas, rect) {
+      if (!rect) return sourceCanvas;
+      const out = document.createElement('canvas');
+      out.width = rect.sw;
+      out.height = rect.sh;
+      out.getContext('2d').drawImage(
+        sourceCanvas,
+        rect.sx, rect.sy, rect.sw, rect.sh,
+        0, 0, rect.sw, rect.sh
+      );
+      return out;
+    }
+
+    function rotateCanvas90(canvas) {
+      const out = document.createElement('canvas');
+      out.width = canvas.height;
+      out.height = canvas.width;
+      const ctx = out.getContext('2d');
+      ctx.translate(out.width, 0);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(canvas, 0, 0);
+      return out;
+    }
+
+    /**
+     * 解像度を適度に落として軽量JPEG化（スプレッドシートのセルにも余裕で収まる15〜30KB）
+     */
+    function compressCanvasForStorage(sourceCanvas) {
+      const attempts = [
+        { maxSide: 480, quality: 0.65 },
+        { maxSide: 420, quality: 0.58 },
+        { maxSide: 360, quality: 0.50 },
+        { maxSide: 300, quality: 0.45 }
+      ];
+      for (const { maxSide, quality } of attempts) {
+        let w = sourceCanvas.width;
+        let h = sourceCanvas.height;
+        if (w > maxSide || h > maxSide) {
+          if (w >= h) {
+            h = Math.round((h * maxSide) / w);
+            w = maxSide;
+          } else {
+            w = Math.round((w * maxSide) / h);
+            h = maxSide;
+          }
+        }
+        const out = document.createElement('canvas');
+        out.width = Math.max(1, w);
+        out.height = Math.max(1, h);
+        const ctx = out.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, out.width, out.height);
+        ctx.drawImage(sourceCanvas, 0, 0, out.width, out.height);
+        const dataUrl = out.toDataURL('image/jpeg', quality);
+        if (dataUrl.length <= MAX_IMAGE_DATA_LENGTH) {
+          return dataUrl;
+        }
+      }
+      const fallback = document.createElement('canvas');
+      fallback.width = 240;
+      fallback.height = 150;
+      fallback.getContext('2d').drawImage(sourceCanvas, 0, 0, 240, 150);
+      return fallback.toDataURL('image/jpeg', 0.4);
+    }
+
+    /**
+     * OCR精度を高めるための前処理キャンバス（グレースケール＋コントラスト強調）
+     */
+    function createOcrEnhancedCanvas(sourceCanvas) {
+      const targetMax = 1400;
+      let w = sourceCanvas.width;
+      let h = sourceCanvas.height;
+      // 小さすぎる画像は少し拡大した方がTesseractの認識率が上がる
+      if (Math.max(w, h) < 900) {
+        const scale = 1000 / Math.max(w, h);
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+      } else if (Math.max(w, h) > targetMax) {
+        const scale = targetMax / Math.max(w, h);
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(sourceCanvas, 0, 0, w, h);
+
+      const imgData = ctx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+
+      // 輝度の最小・最大を調べてコントラストを自動ストレッチ
+      let minLum = 255, maxLum = 0;
+      for (let i = 0; i < d.length; i += 16) {
+        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        if (lum < minLum) minLum = lum;
+        if (lum > maxLum) maxLum = lum;
+      }
+      const range = Math.max(40, maxLum - minLum);
+
+      for (let i = 0; i < d.length; i += 4) {
+        let lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        lum = ((lum - minLum) / range) * 255;
+        // 薄い背景ノイズを白に飛ばし、文字をくっきりさせる
+        if (lum > 215) lum = 255;
+        else if (lum < 55) lum = Math.max(0, lum * 0.7);
+        const v = Math.max(0, Math.min(255, Math.round(lum)));
+        d[i] = v;
+        d[i + 1] = v;
+        d[i + 2] = v;
+      }
+      ctx.putImageData(imgData, 0, 0);
+      return canvas;
+    }
+
+    // =========================================================================
+    // ローカルOCR実行（Tesseract.js）＆ 名刺テキスト自動振り分けパーサー
+    // =========================================================================
+    function katakanaToHiragana(str) {
+      return String(str || '').replace(/[\u30a1-\u30f6]/g, (ch) =>
+        String.fromCharCode(ch.charCodeAt(0) - 0x60)
+      );
+    }
+
+    function normalizeFullWidthAscii(str) {
+      return String(str || '')
+        .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
+        .replace(/[ー−―‐]/g, '-')
+        .replace(/　/g, ' ');
+    }
+
+    /**
+     * OCR結果テキストを日本の名刺ルールに基づいて各項目へ自動抽出する
+     */
+    function parseJapaneseBusinessCardText(rawText) {
+      const result = {
+        name: '',
+        nameKana: '',
+        company: '',
+        companyKana: '',
+        department: '',
+        role: '',
+        phone: '',
+        email: '',
+        address: '',
+        website: '',
+        lines: []
+      };
+
+      const rawLines = String(rawText || '')
+        .split(/\r?\n/)
+        .map((line) => line.replace(/[|｜¦]/g, ' ').replace(/\s+/g, ' ').trim())
+        .filter((line) => line.length >= 2);
+
+      result.lines = rawLines;
+
+      const usedLineIndices = new Set();
+
+      // 1. メールアドレス検出
+      for (let i = 0; i < rawLines.length; i++) {
+        const norm = normalizeFullWidthAscii(rawLines[i]).replace(/\s*@\s*/g, '@');
+        const mailMatch = norm.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+        if (mailMatch && !result.email) {
+          result.email = mailMatch[0].toLowerCase();
+          usedLineIndices.add(i);
+        }
+      }
+
+      // 2. WebサイトURL検出
+      for (let i = 0; i < rawLines.length; i++) {
+        const norm = normalizeFullWidthAscii(rawLines[i]);
+        if (norm.includes('@')) continue;
+        const urlMatch = norm.match(/(https?:\/\/[a-zA-Z0-9./_-]+|www\.[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}[a-zA-Z0-9./_-]*)/i);
+        if (urlMatch && !result.website) {
+          let url = urlMatch[0];
+          if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+          result.website = url;
+          usedLineIndices.add(i);
+        }
+      }
+
+      // 3. 電話番号検出（FAX行は除外し、携帯・TELを優先）
+      let mobileCandidate = '';
+      let landlineCandidate = '';
+      for (let i = 0; i < rawLines.length; i++) {
+        const norm = normalizeFullWidthAscii(rawLines[i]);
+        const isFaxOnly = /FAX|ファックス|ﾌｧｯｸｽ/i.test(norm) && !/TEL|電話|携帯|Mobile/i.test(norm);
+        if (isFaxOnly) {
+          usedLineIndices.add(i);
+          continue;
+        }
+        // TELとFAXが1行に並んでいる場合はFAX以降を切り捨てる
+        const beforeFax = norm.split(/FAX|ファックス/i)[0];
+        const telMatch = beforeFax.match(/(?:0\d{1,4}[-\s()]?\d{1,4}[-\s()]?\d{3,4}|\+81[-\s]?\d{1,4}[-\s]?\d{1,4}[-\s]?\d{3,4})/);
+        if (telMatch) {
+          const cleanedTel = telMatch[0].trim().replace(/\s+/g, '-');
+          const digitsCount = cleanedTel.replace(/\D/g, '').length;
+          if (digitsCount >= 10 && digitsCount <= 12) {
+            if (/^0[789]0/.test(cleanedTel.replace(/\D/g, ''))) {
+              if (!mobileCandidate) mobileCandidate = cleanedTel;
+            } else if (!landlineCandidate) {
+              landlineCandidate = cleanedTel;
+            }
+            usedLineIndices.add(i);
+          }
+        }
+      }
+      result.phone = landlineCandidate || mobileCandidate;
+
+      // 4. 住所検出（〒郵便番号 または 都道府県名）
+      const prefRegex = /(東京都|北海道|(?:京都|大阪)府|.{2,3}県)/;
+      for (let i = 0; i < rawLines.length; i++) {
+        const norm = normalizeFullWidthAscii(rawLines[i]);
+        const hasZip = /〒?\s*\d{3}-\d{4}/.test(norm);
+        const hasPref = prefRegex.test(norm);
+        if ((hasZip || hasPref) && !result.address) {
+          let addr = norm.replace(/^(住所|所在地)\s*[:：]?\s*/, '').trim();
+          // 次の行が番地やビル名っぽければ結合
+          if (i + 1 < rawLines.length) {
+            const nextNorm = normalizeFullWidthAscii(rawLines[i + 1]);
+            if (/(ビル|階|[0-9]+-[0-9]+|F$|号室|区|市|町)/.test(nextNorm) &&
+                !/TEL|FAX|@|http|株式会社/i.test(nextNorm)) {
+              addr += ' ' + nextNorm;
+              usedLineIndices.add(i + 1);
+            }
+          }
+          result.address = addr;
+          usedLineIndices.add(i);
+        }
+      }
+
+      // 5. 会社名検出
+      const corpRegex = /(株式会社|有限会社|合同会社|合資会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|医療法人|社会福祉法人|学校法人|税理士法人|司法書士法人|行政書士法人|弁護士法人|（株）|\(株\)|Inc\.|Corp\.|Co\.,?\s*Ltd\.|LLC)/i;
+      for (let i = 0; i < rawLines.length; i++) {
+        if (usedLineIndices.has(i)) continue;
+        if (corpRegex.test(rawLines[i]) && !result.company) {
+          result.company = rawLines[i].replace(/\s+/g, ' ').trim();
+          usedLineIndices.add(i);
+        }
+      }
+
+      // 6. 役職・部署検出
+      const roleKeywords = [
+        '代表取締役会長', '代表取締役社長', '代表取締役', '取締役副社長', '専務取締役', '常務取締役', '取締役',
+        '執行役員', '代表社員', '理事長', '副理事長', '院長', '副院長', '学長', '校長', '所長', '支店長', '工場長', '店長',
+        '事業部長', '本部長', '部長', '次長', '課長代理', '課長', '係長', '主任', '主査',
+        'シニアマネージャー', 'マネージャー', 'マネジャー', 'チーフ', 'リーダー',
+        'プロデューサー', 'ディレクター', 'エンジニア', 'デザイナー', 'コンサルタント', 'アドバイザー',
+        'CEO', 'COO', 'CTO', 'CFO'
+      ];
+      const deptRegex = /(本部|事業部|営業部|開発部|企画部|総務部|人事部|経理部|広報部|システム部|技術部|製造部|推進部|管理部|ソリューション部|部|課|室|グループ|チーム|センター|支店|支社|営業所|事務局|研究所)/;
+
+      for (let i = 0; i < rawLines.length; i++) {
+        if (usedLineIndices.has(i)) continue;
+        const line = rawLines[i];
+        if (/[0-9]{4,}|@|http/i.test(line)) continue;
+
+        let matchedRole = '';
+        for (const rk of roleKeywords) {
+          if (line.includes(rk)) {
+            matchedRole = rk;
+            break;
+          }
+        }
+
+        if (matchedRole && !result.role) {
+          // 同じ行に部署＋役職が入っている場合（例：「法人営業部 部長」）
+          const rest = line.replace(matchedRole, '').trim();
+          if (rest && deptRegex.test(rest) && !result.department) {
+            result.department = rest;
+            result.role = matchedRole;
+          } else {
+            result.role = line;
+          }
+          usedLineIndices.add(i);
+          continue;
+        }
+
+        if (deptRegex.test(line) && !result.department && line.length <= 24) {
+          result.department = line;
+          usedLineIndices.add(i);
+        }
+      }
+
+      // 7. ふりがな（ひらがな・カタカナのみの行）検出
+      for (let i = 0; i < rawLines.length; i++) {
+        if (usedLineIndices.has(i)) continue;
+        const clean = rawLines[i].replace(/\s+/g, ' ').trim();
+        if (/^[ぁ-んァ-ヶー\s]{3,16}$/.test(clean) && !result.nameKana) {
+          result.nameKana = katakanaToHiragana(clean);
+          usedLineIndices.add(i);
+        }
+      }
+
+      // 8. 氏名検出（残った行の中から日本人名らしい2〜8文字の漢字・かな行を選ぶ）
+      const excludeWords = /TEL|FAX|Phone|Mail|URL|Web|Mobile|〒|県|都|府|市|区|町|丁目|番地|[0-9]{2,}/i;
+      for (let i = 0; i < rawLines.length; i++) {
+        if (usedLineIndices.has(i)) continue;
+        const line = rawLines[i].trim();
+        if (excludeWords.test(line)) continue;
+
+        const noSpace = line.replace(/\s+/g, '');
+        // 漢字を含む2〜6文字（例：「佐藤 健太」「高橋美咲」など）を最優先
+        if (/^[一-龠々〆ヵヶぁ-んァ-ヶ]{2,7}$/.test(noSpace) && /[一-龠々]/.test(noSpace)) {
+          result.name = line;
+          usedLineIndices.add(i);
+          break;
+        }
+      }
+
+      // まだ氏名が空なら、残りの短い行を候補にする
+      if (!result.name) {
+        for (let i = 0; i < rawLines.length; i++) {
+          if (usedLineIndices.has(i)) continue;
+          const line = rawLines[i].trim();
+          if (!excludeWords.test(line) && line.length >= 2 && line.length <= 16) {
+            result.name = line;
+            break;
+          }
+        }
+      }
+
+      return result;
+    }
+
+    async function runLocalOcrOnCanvas(targetCanvas) {
+      if (!window.Tesseract) {
+        throw new Error('OCRエンジン(Tesseract.js)の読み込みに失敗しました。通信環境を確認してください。');
+      }
+      isOcrRunning = true;
+      const scanStatus = document.getElementById('scanStatus');
+      const scanStatusText = document.getElementById('scanStatusText');
+      const pctEl = document.getElementById('scanProgressPct');
+      const barEl = document.getElementById('scanProgressBar');
+
+      scanStatus.classList.remove('hidden');
+      scanStatusText.textContent = 'OCR前処理（コントラスト最適化）を実行中...';
+      pctEl.textContent = '5%';
+      barEl.style.width = '5%';
+
+      try {
+        const enhancedCanvas = createOcrEnhancedCanvas(targetCanvas);
+
+        const { data } = await Tesseract.recognize(enhancedCanvas, 'jpn+eng', {
+          logger: (m) => {
+            if (m.status === 'loading tesseract core' || m.status === 'initializing tesseract') {
+              scanStatusText.textContent = 'ブラウザ内OCRエンジンを起動中...';
+            } else if (m.status === 'loading language traineddata') {
+              const p = Math.round((m.progress || 0) * 40);
+              scanStatusText.textContent = '日本語・英語辞書データを読み込み中（初回のみ少し時間がかかります）...';
+              pctEl.textContent = `${p}%`;
+              barEl.style.width = `${p}%`;
+            } else if (m.status === 'recognizing text') {
+              const p = 40 + Math.round((m.progress || 0) * 60);
+              scanStatusText.textContent = '名刺の文字をブラウザ内で認識中（外部送信なし）...';
+              pctEl.textContent = `${p}%`;
+              barEl.style.width = `${p}%`;
+            }
+          }
+        });
+
+        const parsed = parseJapaneseBusinessCardText(data?.text || '');
+        applyParsedFieldsToForm(parsed);
+        renderOcrHelperChips(parsed.lines);
+
+        if (parsed.lines.length > 0) {
+          showToast('ローカルOCRで文字を自動入力しました！必要に応じて確認・修正してください');
+        } else {
+          showToast('文字がうまく読み取れませんでした。向きを確認するか「90°回転」→「再OCR」をお試しください');
+        }
+      } finally {
+        isOcrRunning = false;
+        scanStatus.classList.add('hidden');
+        barEl.style.width = '0%';
+      }
+    }
+
+    function applyParsedFieldsToForm(parsed) {
+      if (parsed.name) document.getElementById('inputName').value = parsed.name;
+      if (parsed.nameKana) document.getElementById('inputNameKana').value = parsed.nameKana;
+      if (parsed.company) document.getElementById('inputCompany').value = parsed.company;
+      if (parsed.department) document.getElementById('inputDepartment').value = parsed.department;
+      if (parsed.role) document.getElementById('inputRole').value = parsed.role;
+      if (parsed.phone) document.getElementById('inputPhone').value = parsed.phone;
+      if (parsed.email) document.getElementById('inputEmail').value = parsed.email;
+      if (parsed.address) document.getElementById('inputAddress').value = parsed.address;
+      if (parsed.website) document.getElementById('inputWebsite').value = parsed.website;
+    }
+
+    function renderOcrHelperChips(lines) {
+      const helper = document.getElementById('ocrRawHelper');
+      const container = document.getElementById('ocrLinesChips');
+      if (!lines || lines.length === 0) {
+        helper.classList.add('hidden');
+        container.innerHTML = '';
+        return;
+      }
+      container.innerHTML = lines.map((line) => `
+        <button type="button" data-ocr-line="${escapeHtml(line)}" class="ocr-chip px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-brand-50 hover:text-brand-700 border border-slate-200 text-xs text-slate-700 transition-colors text-left">
+          ${escapeHtml(line)}
+        </button>
+      `).join('');
+      helper.classList.remove('hidden');
+    }
+
+    async function handleImageSelected(e) {
+      const inputEl = e.target;
+      const file = inputEl.files && inputEl.files[0];
+      if (!file || isOcrRunning) return;
+
+      try {
+        const img = await loadImageFromFile(file);
+        const workingCanvas = createWorkingCanvas(img, 1400);
+        backupFullHighCanvas = workingCanvas;
+        backupFullDataUrl = compressCanvasForStorage(workingCanvas);
+
+        // 名刺の外枠をブラウザ内で自動検出して切り抜き
+        const detectedRect = detectCardBoundsLocally(workingCanvas);
+        if (detectedRect) {
+          activeCropHighCanvas = cropCanvasByRect(workingCanvas, detectedRect);
+          currentCroppedDataUrl = compressCanvasForStorage(activeCropHighCanvas);
+          usingFullImage = false;
+          updateCroppedPreviewUI(true);
+        } else {
+          activeCropHighCanvas = workingCanvas;
+          currentCroppedDataUrl = backupFullDataUrl;
+          usingFullImage = false;
+          updateCroppedPreviewUI(false);
+        }
+
+        // 切り抜いた名刺キャンバスに対してローカルOCRを実行
+        await runLocalOcrOnCanvas(activeCropHighCanvas);
+      } catch (err) {
+        console.error('Local OCR Error:', err);
+        showToast(`読み取りエラー: ${String(err.message || err).slice(0, 80)}`);
+      } finally {
+        inputEl.value = '';
+      }
+    }
+
+    function updateCroppedPreviewUI(hasDistinctCrop = false) {
+      const wrap = document.getElementById('croppedPreviewWrap');
+      const imgEl = document.getElementById('croppedPreviewImg');
+      const sizeLabel = document.getElementById('croppedSizeLabel');
+      const toggleBtn = document.getElementById('toggleOriginalImgBtn');
+
+      if (!currentCroppedDataUrl) {
+        wrap.classList.add('hidden');
+        imgEl.src = '';
+        return;
+      }
+
+      imgEl.src = currentCroppedDataUrl;
+      const approxKb = Math.max(1, Math.round((currentCroppedDataUrl.length * 0.75) / 1024));
+      sizeLabel.textContent = `（軽量保存: 約${approxKb}KB）`;
+      wrap.classList.remove('hidden');
+
+      if (hasDistinctCrop && backupFullDataUrl) {
+        toggleBtn.classList.remove('hidden');
+        toggleBtn.textContent = usingFullImage ? '自動切り抜きに戻す' : '全体画像に切替';
+      } else if (!backupFullDataUrl) {
+        toggleBtn.classList.add('hidden');
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // =========================================================================
+    // 画面描画（一覧・フィルタ・詳細）
+    // =========================================================================
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    function getTagStyle(tag) {
+      return TAG_STYLES[tag] || TAG_STYLES['その他'];
+    }
+
+    function getInitial(name) {
+      return (name || '?').trim().charAt(0).toUpperCase();
+    }
+
+    function getFilteredCards() {
+      const q = searchQuery.trim().toLowerCase();
+      const filtered = cards.filter((c) => {
+        if (selectedTag !== 'すべて' && c.tag !== selectedTag) return false;
+        if (!q) return true;
+        return [
+          c.name, c.nameKana, c.company, c.companyKana,
+          c.department, c.role, c.email, c.phone, c.address, c.memo
+        ].some((field) => String(field || '').toLowerCase().includes(q));
+      });
+
+      return filtered.sort((a, b) => {
+        if (sortBy === 'name_asc') {
+          return (a.nameKana || a.name || '').localeCompare(b.nameKana || b.name || '', 'ja');
+        }
+        if (sortBy === 'company_asc') {
+          return (a.companyKana || a.company || '').localeCompare(b.companyKana || b.company || '', 'ja');
+        }
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
+      });
+    }
+
+    function renderTagFilters() {
+      tagFilterContainer.innerHTML = TAGS.map((tag) => {
+        const count = tag === 'すべて' ? cards.length : cards.filter((c) => c.tag === tag).length;
+        const active = selectedTag === tag;
+        return `
+          <button type="button" data-tag="${escapeHtml(tag)}" class="tag-filter-btn shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors ${active ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}">
+            <span>${escapeHtml(tag)}</span>
+            <span class="px-1.5 py-0.5 rounded-full text-[10px] ${active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}">${count}</span>
+          </button>`;
+      }).join('');
+    }
+
+    function renderCards() {
+      const filtered = getFilteredCards();
+      cardCount.textContent = filtered.length;
+
+      if (filtered.length === 0) {
+        cardsContainer.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        document.getElementById('emptyResetBtn').classList.toggle('hidden', !searchQuery && selectedTag === 'すべて');
+        if (window.lucide) lucide.createIcons();
+        return;
+      }
+      emptyState.classList.add('hidden');
+
+      if (currentView === 'grid') {
+        cardsContainer.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5';
+        cardsContainer.innerHTML = filtered.map((card) => `
+          <article data-card-id="${escapeHtml(card.id)}" class="card-item bg-white border border-slate-200 rounded-2xl overflow-hidden cursor-pointer card-elevation transition-all hover:-translate-y-0.5 flex flex-col justify-between">
+            ${card.imageData ? `
+              <div class="w-full h-40 bg-slate-100 border-b border-slate-100 flex items-center justify-center p-2.5 overflow-hidden">
+                <img src="${escapeHtml(card.imageData)}" alt="${escapeHtml(card.name)}の名刺" loading="lazy" class="max-h-full max-w-full object-contain rounded shadow-sm" />
+              </div>
+            ` : `
+              <div class="w-full h-24 bg-gradient-to-r from-slate-100 to-emerald-50/50 border-b border-slate-100 flex items-center justify-center text-slate-300">
+                <i data-lucide="id-card" class="w-8 h-8"></i>
+              </div>
+            `}
+            <div class="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
+              <div>
+                <div class="flex items-start justify-between gap-2">
+                  <p class="text-xs font-medium text-slate-500 truncate">${escapeHtml(card.company || '会社名なし')}</p>
+                  <span class="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${getTagStyle(card.tag)}">${escapeHtml(card.tag || 'その他')}</span>
+                </div>
+                <h3 class="text-lg font-bold text-slate-900 truncate mt-1">${escapeHtml(card.name)}</h3>
+                <p class="text-xs text-slate-500 truncate mt-0.5">${escapeHtml([card.department, card.role].filter(Boolean).join(' / ') || '部署・役職未登録')}</p>
+              </div>
+
+              <div class="space-y-1 text-xs text-slate-600 pt-2.5 border-t border-slate-100">
+                ${card.phone ? `<div class="flex items-center gap-2 truncate"><i data-lucide="phone" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i><span class="truncate">${escapeHtml(card.phone)}</span></div>` : ''}
+                ${card.email ? `<div class="flex items-center gap-2 truncate"><i data-lucide="mail" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i><span class="truncate">${escapeHtml(card.email)}</span></div>` : ''}
+                ${card.memo ? `<div class="flex items-center gap-1.5 text-[11px] text-amber-700 pt-1 truncate"><i data-lucide="sticky-note" class="w-3 h-3 shrink-0"></i><span class="truncate">${escapeHtml(card.memo)}</span></div>` : ''}
+              </div>
+            </div>
+          </article>
+        `).join('');
+      } else {
+        cardsContainer.className = 'bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm divide-y divide-slate-100';
+        cardsContainer.innerHTML = filtered.map((card) => `
+          <div data-card-id="${escapeHtml(card.id)}" class="card-item px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 cursor-pointer transition-colors">
+            <div class="flex items-center gap-3.5 min-w-0">
+              ${card.imageData ? `
+                <div class="w-16 h-11 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0 p-0.5">
+                  <img src="${escapeHtml(card.imageData)}" alt="${escapeHtml(card.name)}" loading="lazy" class="max-w-full max-h-full object-contain rounded-sm" />
+                </div>
+              ` : `
+                <div class="w-16 h-11 rounded-lg bg-brand-50 text-brand-700 font-bold text-sm flex items-center justify-center shrink-0">
+                  ${escapeHtml(getInitial(card.name))}
+                </div>
+              `}
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <h3 class="text-sm font-bold text-slate-900 truncate">${escapeHtml(card.name)}</h3>
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border shrink-0 ${getTagStyle(card.tag)}">${escapeHtml(card.tag || 'その他')}</span>
+                </div>
+                <p class="text-xs text-slate-500 truncate mt-0.5">${escapeHtml([card.company, card.department, card.role].filter(Boolean).join(' / ') || '詳細なし')}</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-4 text-xs text-slate-600 shrink-0">
+              ${card.phone ? `<span class="hidden md:inline-flex items-center gap-1.5"><i data-lucide="phone" class="w-3.5 h-3.5 text-slate-400"></i>${escapeHtml(card.phone)}</span>` : ''}
+              <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+            </div>
+          </div>
+        `).join('');
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // =========================================================================
+    // モーダル開閉制御
+    // =========================================================================
+    function openDetailModal(id) {
+      const card = cards.find((c) => c.id === id);
+      if (!card) return;
+      activeCardId = id;
+
+      document.getElementById('detailTagBadge').textContent = card.tag || 'その他';
+      document.getElementById('detailCompany').textContent = card.company || '会社名未登録';
+      document.getElementById('detailName').textContent = card.name;
+      document.getElementById('detailNameKana').textContent = card.nameKana || '';
+      document.getElementById('detailDeptRole').textContent = [card.department, card.role].filter(Boolean).join(' / ');
+
+      const imgSec = document.getElementById('detailImageSection');
+      const imgEl = document.getElementById('detailCardImage');
+      if (card.imageData) {
+        imgEl.src = card.imageData;
+        imgSec.classList.remove('hidden');
+      } else {
+        imgEl.src = '';
+        imgSec.classList.add('hidden');
+      }
+
+      const actions = [
+        card.phone
+          ? `<a href="tel:${escapeHtml(card.phone)}" class="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-slate-50 hover:bg-brand-50 text-slate-700 hover:text-brand-700 border border-slate-200 transition-colors text-xs font-medium"><i data-lucide="phone" class="w-4 h-4"></i>電話発信</a>`
+          : `<div class="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-slate-50 text-slate-300 border border-slate-100 text-xs font-medium"><i data-lucide="phone" class="w-4 h-4"></i>電話なし</div>`,
+        card.email
+          ? `<a href="mailto:${escapeHtml(card.email)}" class="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-slate-50 hover:bg-brand-50 text-slate-700 hover:text-brand-700 border border-slate-200 transition-colors text-xs font-medium"><i data-lucide="mail" class="w-4 h-4"></i>メール作成</a>`
+          : `<div class="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-slate-50 text-slate-300 border border-slate-100 text-xs font-medium"><i data-lucide="mail" class="w-4 h-4"></i>メールなし</div>`,
+        card.address
+          ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(card.address)}" target="_blank" rel="noopener noreferrer" class="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-slate-50 hover:bg-brand-50 text-slate-700 hover:text-brand-700 border border-slate-200 transition-colors text-xs font-medium"><i data-lucide="map-pin" class="w-4 h-4"></i>地図を開く</a>`
+          : `<div class="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl bg-slate-50 text-slate-300 border border-slate-100 text-xs font-medium"><i data-lucide="map-pin" class="w-4 h-4"></i>住所なし</div>`
+      ];
+      document.getElementById('detailQuickActions').innerHTML = actions.join('');
+
+      const infoRows = [
+        { icon: 'phone', label: '電話番号', val: card.phone },
+        { icon: 'mail', label: 'メールアドレス', val: card.email },
+        { icon: 'map-pin', label: '住所', val: card.address },
+        { icon: 'globe', label: 'Webサイト', val: card.website }
+      ].filter((r) => r.val);
+
+      document.getElementById('detailInfoList').innerHTML = infoRows.map((row) => `
+        <div class="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
+          <div class="flex items-start gap-2.5 min-w-0">
+            <i data-lucide="${row.icon}" class="w-4 h-4 text-slate-400 mt-0.5 shrink-0"></i>
+            <div class="min-w-0">
+              <p class="text-[11px] text-slate-500">${row.label}</p>
+              <p class="text-sm text-slate-800 break-all">${escapeHtml(row.val)}</p>
+            </div>
+          </div>
+          <button type="button" data-copy="${escapeHtml(row.val)}" class="copy-btn shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-brand-700 hover:bg-brand-50 transition-colors" title="コピー">
+            <i data-lucide="copy" class="w-4 h-4"></i>
+          </button>
+        </div>
+      `).join('') || '<p class="text-xs text-slate-400 text-center py-2">連絡先情報は登録されていません</p>';
+
+      const memoWrap = document.getElementById('detailMemoWrap');
+      if (card.memo) {
+        document.getElementById('detailMemo').textContent = card.memo;
+        memoWrap.classList.remove('hidden');
+      } else {
+        memoWrap.classList.add('hidden');
+      }
+
+      detailModal.classList.remove('hidden');
+      detailModal.classList.add('flex');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function closeDetailModal() {
+      detailModal.classList.add('hidden');
+      detailModal.classList.remove('flex');
+    }
+
+    function openFormModal(card = null) {
+      cardForm.reset();
+      document.getElementById('scanStatus').classList.add('hidden');
+      document.getElementById('toggleOriginalImgBtn').classList.add('hidden');
+      document.getElementById('ocrRawHelper').classList.add('hidden');
+      activeCropHighCanvas = null;
+      backupFullHighCanvas = null;
+      backupFullDataUrl = '';
+      usingFullImage = false;
+
+      if (card) {
+        document.getElementById('formModalTitle').textContent = '名刺データを編集';
+        document.getElementById('saveCardBtnText').textContent = '更新する';
+        document.getElementById('cardId').value = card.id;
+        document.getElementById('inputName').value = card.name || '';
+        document.getElementById('inputNameKana').value = card.nameKana || '';
+        document.getElementById('inputTag').value = TAGS.includes(card.tag) ? card.tag : 'その他';
+        document.getElementById('inputCompany').value = card.company || '';
+        document.getElementById('inputCompanyKana').value = card.companyKana || '';
+        document.getElementById('inputDepartment').value = card.department || '';
+        document.getElementById('inputRole').value = card.role || '';
+        document.getElementById('inputPhone').value = card.phone || '';
+        document.getElementById('inputEmail').value = card.email || '';
+        document.getElementById('inputAddress').value = card.address || '';
+        document.getElementById('inputWebsite').value = card.website || '';
+        document.getElementById('inputMemo').value = card.memo || '';
+        currentCroppedDataUrl = card.imageData || '';
+      } else {
+        document.getElementById('formModalTitle').textContent = '名刺を新規登録';
+        document.getElementById('saveCardBtnText').textContent = '保存する';
+        document.getElementById('cardId').value = '';
+        currentCroppedDataUrl = '';
+      }
+
+      updateCroppedPreviewUI(false);
+      formModal.classList.remove('hidden');
+      formModal.classList.add('flex');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function closeFormModal() {
+      formModal.classList.add('hidden');
+      formModal.classList.remove('flex');
+    }
+
+    function handleFormSubmit(e) {
+      e.preventDefault();
+      const id = document.getElementById('cardId').value;
+      const name = document.getElementById('inputName').value.trim();
+      if (!name) return;
+
+      const cardData = {
+        id: id || 'mcl-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+        name,
+        nameKana: document.getElementById('inputNameKana').value.trim(),
+        tag: document.getElementById('inputTag').value,
+        company: document.getElementById('inputCompany').value.trim(),
+        companyKana: document.getElementById('inputCompanyKana').value.trim(),
+        department: document.getElementById('inputDepartment').value.trim(),
+        role: document.getElementById('inputRole').value.trim(),
+        phone: document.getElementById('inputPhone').value.trim(),
+        email: document.getElementById('inputEmail').value.trim(),
+        address: document.getElementById('inputAddress').value.trim(),
+        website: document.getElementById('inputWebsite').value.trim(),
+        memo: document.getElementById('inputMemo').value.trim(),
+        imageData: currentCroppedDataUrl || '',
+        updatedAt: Date.now()
+      };
+
+      if (id) {
+        const idx = cards.findIndex((c) => c.id === id);
+        if (idx !== -1) cards[idx] = cardData;
+        showToast('名刺データを更新しました');
+      } else {
+        cards.unshift(cardData);
+        showToast('名刺と切り抜き画像を保存しました');
+      }
+
+      saveCards();
+      renderTagFilters();
+      renderCards();
+      closeFormModal();
+    }
+
+    function openDeleteModal(id) {
+      const card = cards.find((c) => c.id === id);
+      if (!card) return;
+      activeCardId = id;
+      document.getElementById('deleteTargetName').textContent = card.name;
+      deleteModal.classList.remove('hidden');
+      deleteModal.classList.add('flex');
+    }
+
+    function closeDeleteModal() {
+      deleteModal.classList.add('hidden');
+      deleteModal.classList.remove('flex');
+    }
+
+    function confirmDelete() {
+      if (!activeCardId) return;
+      cards = cards.filter((c) => c.id !== activeCardId);
+      saveCards();
+      renderTagFilters();
+      renderCards();
+      closeDeleteModal();
+      closeDetailModal();
+      showToast('名刺を削除しました');
+      activeCardId = null;
+    }
+
+    function openSettingsModal() {
+      document.getElementById('inputGasUrl').value = getGasUrl();
+      settingsModal.classList.remove('hidden');
+      settingsModal.classList.add('flex');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function closeSettingsModal() {
+      settingsModal.classList.add('hidden');
+      settingsModal.classList.remove('flex');
+    }
+
+    // =========================================================================
+    // ユーティリティ（コピー・トースト・CSV出力）
+    // =========================================================================
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastMessage').textContent = message;
+      toast.classList.remove('opacity-0', 'translate-y-2');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+      }, 3000);
+    }
+
+    function copyToClipboard(text, customMsg = 'クリップボードにコピーしました') {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(customMsg);
+      } catch (_) {
+        showToast('コピーに失敗しました');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function exportCSV() {
+      const headers = ['氏名', 'ふりがな（氏名）', '会社名', 'ふりがな（会社名）', '部署', '役職', 'タグ', '電話番号', 'メールアドレス', '住所', 'Webサイト', 'メモ'];
+      const esc = (v) => `"${String(v || '').replace(/"/g, '""')}"`;
+      const rows = cards.map((c) => [
+        c.name, c.nameKana, c.company, c.companyKana,
+        c.department, c.role, c.tag, c.phone, c.email, c.address, c.website, c.memo
+      ].map(esc).join(','));
+      const csv = '\uFEFF' + [headers.map(esc).join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mycard_local_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('CSVファイルを出力しました');
+    }
+
+    // =========================================================================
+    // イベントバインド
+    // =========================================================================
+    function bindEvents() {
+      document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
+      document.getElementById('bannerOpenSettingsBtn').addEventListener('click', openSettingsModal);
+      document.getElementById('closeSettingsBtn').addEventListener('click', closeSettingsModal);
+      document.getElementById('cancelSettingsBtn').addEventListener('click', closeSettingsModal);
+      document.getElementById('syncNowBtn').addEventListener('click', () => syncFromSheet(true));
+
+      document.getElementById('copyGasCodeBtn').addEventListener('click', () => {
+        copyToClipboard(GAS_SCRIPT_TEMPLATE, 'GASコードをコピーしました！Apps Scriptのコード.gsに貼り付けてください');
+      });
+
+      document.getElementById('saveSettingsBtn').addEventListener('click', () => {
+        const gasUrl = document.getElementById('inputGasUrl').value.trim();
+        if (gasUrl) localStorage.setItem(GAS_URL_STORAGE_KEY, gasUrl);
+        else localStorage.removeItem(GAS_URL_STORAGE_KEY);
+
+        updateSyncIndicators();
+        closeSettingsModal();
+
+        if (gasUrl) {
+          showToast('連携URLを保存しました。スプレッドシートと同期します...');
+          syncFromSheet(true);
+        } else {
+          showToast('設定を保存しました（端末内保存モード）');
+        }
+      });
+
+      document.getElementById('clearSettingsBtn').addEventListener('click', () => {
+        localStorage.removeItem(GAS_URL_STORAGE_KEY);
+        document.getElementById('inputGasUrl').value = '';
+        updateSyncIndicators();
+        showToast('連携URLをクリアしました');
+      });
+
+      searchInput.addEventListener('input', (e) => {
+        searchQuery = e.target.value;
+        clearSearchBtn.classList.toggle('hidden', !searchQuery);
+        renderCards();
+      });
+      clearSearchBtn.addEventListener('click', () => {
+        searchQuery = '';
+        searchInput.value = '';
+        clearSearchBtn.classList.add('hidden');
+        renderCards();
+      });
+      sortSelect.addEventListener('change', (e) => {
+        sortBy = e.target.value;
+        renderCards();
+      });
+
+      gridViewBtn.addEventListener('click', () => {
+        currentView = 'grid';
+        gridViewBtn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all bg-white text-brand-700 shadow-sm';
+        listViewBtn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all text-slate-600 hover:text-slate-900';
+        renderCards();
+      });
+      listViewBtn.addEventListener('click', () => {
+        currentView = 'list';
+        listViewBtn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all bg-white text-brand-700 shadow-sm';
+        gridViewBtn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all text-slate-600 hover:text-slate-900';
+        renderCards();
+      });
+
+      tagFilterContainer.addEventListener('click', (e) => {
+        const btn = e.target.closest('.tag-filter-btn');
+        if (!btn) return;
+        selectedTag = btn.dataset.tag;
+        renderTagFilters();
+        renderCards();
+      });
+
+      document.getElementById('emptyResetBtn').addEventListener('click', () => {
+        selectedTag = 'すべて';
+        searchQuery = '';
+        searchInput.value = '';
+        clearSearchBtn.classList.add('hidden');
+        renderTagFilters();
+        renderCards();
+      });
+      document.getElementById('emptyAddBtn').addEventListener('click', () => openFormModal());
+
+      cardsContainer.addEventListener('click', (e) => {
+        const item = e.target.closest('.card-item');
+        if (item) openDetailModal(item.dataset.cardId);
+      });
+
+      document.getElementById('openAddModalBtn').addEventListener('click', () => openFormModal());
+      document.getElementById('closeFormBtn').addEventListener('click', closeFormModal);
+      document.getElementById('cancelFormBtn').addEventListener('click', closeFormModal);
+      document.getElementById('cameraInput').addEventListener('change', handleImageSelected);
+      document.getElementById('fileInput').addEventListener('change', handleImageSelected);
+
+      // 自動切り抜き⇔全体画像の切り替え
+      document.getElementById('toggleOriginalImgBtn').addEventListener('click', () => {
+        if (!backupFullDataUrl) return;
+        const tmpUrl = currentCroppedDataUrl;
+        currentCroppedDataUrl = backupFullDataUrl;
+        backupFullDataUrl = tmpUrl;
+
+        if (backupFullHighCanvas) {
+          const tmpCanvas = activeCropHighCanvas;
+          activeCropHighCanvas = backupFullHighCanvas;
+          backupFullHighCanvas = tmpCanvas;
+        }
+
+        usingFullImage = !usingFullImage;
+        updateCroppedPreviewUI(true);
+      });
+
+      // 90度回転
+      document.getElementById('rotateImgBtn').addEventListener('click', async () => {
+        if (!currentCroppedDataUrl || isOcrRunning) return;
+        try {
+          if (activeCropHighCanvas) {
+            activeCropHighCanvas = rotateCanvas90(activeCropHighCanvas);
+            currentCroppedDataUrl = compressCanvasForStorage(activeCropHighCanvas);
+          } else {
+            const img = await loadImageFromDataUrl(currentCroppedDataUrl);
+            const c = createWorkingCanvas(img, 800);
+            const rotated = rotateCanvas90(c);
+            activeCropHighCanvas = rotated;
+            currentCroppedDataUrl = compressCanvasForStorage(rotated);
+          }
+          updateCroppedPreviewUI(Boolean(backupFullDataUrl));
+        } catch (err) {
+          console.error(err);
+        }
+      });
+
+      // 現在の向き・画像で再OCR
+      document.getElementById('rerunOcrBtn').addEventListener('click', async () => {
+        if (!currentCroppedDataUrl || isOcrRunning) return;
+        try {
+          let target = activeCropHighCanvas;
+          if (!target) {
+            const img = await loadImageFromDataUrl(currentCroppedDataUrl);
+            target = createWorkingCanvas(img, 1000);
+          }
+          await runLocalOcrOnCanvas(target);
+        } catch (err) {
+          console.error(err);
+          showToast('再OCRに失敗しました');
+        }
+      });
+
+      // 画像削除
+      document.getElementById('removeImgBtn').addEventListener('click', () => {
+        currentCroppedDataUrl = '';
+        backupFullDataUrl = '';
+        activeCropHighCanvas = null;
+        backupFullHighCanvas = null;
+        updateCroppedPreviewUI(false);
+      });
+
+      // 読み取り行チップをタップして指定フィールドへ即座に反映
+      document.getElementById('ocrLinesChips').addEventListener('click', (e) => {
+        const chip = e.target.closest('.ocr-chip');
+        if (!chip) return;
+        const text = chip.dataset.ocrLine || '';
+        const targetId = document.getElementById('chipTargetSelect').value;
+        const targetEl = document.getElementById(targetId);
+        if (!targetEl) return;
+
+        if (targetId === 'inputMemo' && targetEl.value.trim()) {
+          targetEl.value = targetEl.value.trim() + '\n' + text;
+        } else {
+          targetEl.value = text;
+        }
+        showToast('選択した項目にテキストを反映しました');
+      });
+
+      cardForm.addEventListener('submit', handleFormSubmit);
+
+      document.getElementById('closeDetailBtn').addEventListener('click', closeDetailModal);
+      document.getElementById('detailEditBtn').addEventListener('click', () => {
+        const card = cards.find((c) => c.id === activeCardId);
+        if (card) {
+          closeDetailModal();
+          openFormModal(card);
+        }
+      });
+      document.getElementById('detailDeleteBtn').addEventListener('click', () => {
+        if (activeCardId) openDeleteModal(activeCardId);
+      });
+      document.getElementById('detailInfoList').addEventListener('click', (e) => {
+        const btn = e.target.closest('.copy-btn');
+        if (btn) copyToClipboard(btn.dataset.copy);
+      });
+
+      document.getElementById('detailImageZoomBtn').addEventListener('click', () => {
+        const src = document.getElementById('detailCardImage').src;
+        if (!src) return;
+        document.getElementById('lightboxImg').src = src;
+        imageLightbox.classList.remove('hidden');
+        imageLightbox.classList.add('flex');
+      });
+      imageLightbox.addEventListener('click', () => {
+        imageLightbox.classList.add('hidden');
+        imageLightbox.classList.remove('flex');
+      });
+
+      document.getElementById('cancelDeleteBtn').addEventListener('click', closeDeleteModal);
+      document.getElementById('confirmDeleteBtn').addEventListener('click', confirmDelete);
+      document.getElementById('exportCsvBtn').addEventListener('click', exportCSV);
+
+      document.getElementById('restoreSampleBtn').addEventListener('click', () => {
+        cards = [...SAMPLE_CARDS];
+        saveCards();
+        selectedTag = 'すべて';
+        searchQuery = '';
+        searchInput.value = '';
+        clearSearchBtn.classList.add('hidden');
+        renderTagFilters();
+        renderCards();
+        showToast('サンプル名刺を復元しました');
+      });
+
+      [detailModal, formModal, deleteModal, settingsModal].forEach((modal) => {
+        modal.addEventListener('click', (e) => {
+          if (e.target === modal) {
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+          }
+        });
+      });
+    }
+
+    init();
+  </script>
+</body>
+</html>
