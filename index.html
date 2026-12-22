@@ -12,8 +12,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
-  <!-- Tesseract.js v5 (ブラウザ内完結ローカルOCRエンジン) -->
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <!-- Tesseract.js v5 (ブラウザ内完結ローカルOCRエンジン・複数CDNフォールバック対応) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js';"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -304,6 +304,15 @@
             </div>
           </div>
 
+          <!-- エラー詳細表示ボックス（問題発生時に原因を表示） -->
+          <div id="ocrErrorBox" class="hidden mt-2 bg-red-50 border border-red-200 text-red-800 rounded-xl p-3 text-xs space-y-1.5">
+            <div class="font-bold flex items-center gap-1.5">
+              <i data-lucide="alert-circle" class="w-4 h-4 text-red-600 shrink-0"></i>
+              <span id="ocrErrorTitle">読み込みエラーが発生しました</span>
+            </div>
+            <p id="ocrErrorDetail" class="text-[11px] text-red-700 leading-relaxed break-all"></p>
+          </div>
+
           <!-- 切り抜きされた名刺画像のプレビュー＆微調整欄 -->
           <div id="croppedPreviewWrap" class="hidden pt-3 border-t border-emerald-200/70 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -561,139 +570,126 @@
 
   <script>
     // =========================================================================
-    // 定数・ストレージ定義
+    // 定数・初期データ・状態変数の定義
     // =========================================================================
     const STORAGE_KEY = 'mycard_local_ocr_cards_v1';
-    const GAS_URL_STORAGE_KEY = 'mycard_local_ocr_gas_url';
+    const GAS_URL_STORAGE_KEY = 'mycard_local_gas_sync_url';
+    const MAX_IMAGE_DATA_LENGTH = 43000;
 
     const TAGS = ['すべて', '仕事・取引先', '交流会・知人', 'ショップ・施設', 'その他'];
     const TAG_STYLES = {
       '仕事・取引先': 'bg-emerald-50 text-emerald-700 border-emerald-200',
-      '交流会・知人': 'bg-blue-50 text-blue-700 border-blue-200',
+      '交流会・知人': 'bg-sky-50 text-sky-700 border-sky-200',
       'ショップ・施設': 'bg-amber-50 text-amber-700 border-amber-200',
       'その他': 'bg-slate-100 text-slate-600 border-slate-200'
     };
 
-    // スプレッドシートの1セル上限(50,000文字)を超えない安全なDataURL上限
-    const MAX_IMAGE_DATA_LENGTH = 43000;
+    // スプレッドシート連携用GASコード（ワンクリックコピー用）
+    const GAS_SCRIPT_TEMPLATE = [
+      '/**',
+      ' * MyCard Local - スプレッドシート連携スクリプト (GAS)',
+      ' */',
+      "const SHEET_NAME = 'MyCards';",
+      'const HEADERS = [',
+      "  'id', 'name', 'nameKana', 'company', 'companyKana',",
+      "  'department', 'role', 'phone', 'email', 'address',",
+      "  'website', 'tag', 'memo', 'imageData', 'updatedAt'",
+      '];',
+      '',
+      'function getOrCreateSheet() {',
+      '  const ss = SpreadsheetApp.getActiveSpreadsheet();',
+      '  let sheet = ss.getSheetByName(SHEET_NAME);',
+      '  if (!sheet) {',
+      '    sheet = ss.insertSheet(SHEET_NAME);',
+      '    sheet.appendRow(HEADERS);',
+      "    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold').setBackground('#ecfdf5');",
+      '    sheet.setFrozenRows(1);',
+      '  } else {',
+      '    const currentHeaders = sheet.getRange(1, 1, 1, HEADERS.length).getValues()[0];',
+      "    if (currentHeaders.indexOf('imageData') === -1) {",
+      '      sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);',
+      '    }',
+      '  }',
+      '  return sheet;',
+      '}',
+      '',
+      'function doGet() {',
+      '  try {',
+      '    const sheet = getOrCreateSheet();',
+      '    const lastRow = sheet.getLastRow();',
+      "    if (lastRow <= 1) return jsonOut({ status: 'ok', cards: [] });",
+      '    const values = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();',
+      "    const cards = values.filter(r => r[0] !== '').map(r => {",
+      '      const obj = {};',
+      "      HEADERS.forEach((k, i) => { obj[k] = k === 'updatedAt' ? (Number(r[i]) || 0) : String(r[i] ?? ''); });",
+      '      return obj;',
+      '    });',
+      "    return jsonOut({ status: 'ok', cards });",
+      '  } catch (err) {',
+      "    return jsonOut({ status: 'error', message: err.message });",
+      '  }',
+      '}',
+      '',
+      'function doPost(e) {',
+      '  try {',
+      "    const body = JSON.parse(e.postData.contents || '{}');",
+      '    const cards = Array.isArray(body.cards) ? body.cards : [];',
+      '    const sheet = getOrCreateSheet();',
+      '    const lastRow = sheet.getLastRow();',
+      '    if (lastRow > 1) sheet.getRange(2, 1, lastRow - 1, HEADERS.length).clearContent();',
+      '    if (cards.length > 0) {',
+      '      const rows = cards.map(c => HEADERS.map(k => {',
+      "        if (k === 'updatedAt') return Number(c[k]) || Date.now();",
+      "        const val = String(c[k] ?? '');",
+      "        return val.length > 49000 ? '' : val;",
+      '      }));',
+      '      sheet.getRange(2, 1, rows.length, HEADERS.length).setValues(rows);',
+      '    }',
+      "    return jsonOut({ status: 'ok', count: cards.length });",
+      '  } catch (err) {',
+      "    return jsonOut({ status: 'error', message: err.message });",
+      '  }',
+      '}',
+      '',
+      'function jsonOut(data) {',
+      '  return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);',
+      '}'
+    ].join('\n');
 
-    // スプレッドシート連携用GASコード（画像列 imageData 対応）
-    const GAS_SCRIPT_TEMPLATE = `/**
- * MyCard Local - 個人用OCR名刺管理（画像データ同期対応 GASスクリプト）
- * 【貼り付け先】Googleスプレッドシート ＞ 拡張機能 ＞ Apps Script の「コード.gs」
- */
-const SHEET_NAME = 'MyCards';
-const HEADERS = [
-  'id', 'name', 'nameKana', 'company', 'companyKana',
-  'department', 'role', 'phone', 'email', 'address',
-  'website', 'tag', 'memo', 'imageData', 'updatedAt'
-];
-
-function getOrCreateSheet() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName(SHEET_NAME);
-  if (!sheet) {
-    sheet = ss.insertSheet(SHEET_NAME);
-    sheet.appendRow(HEADERS);
-    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold').setBackground('#ecfdf5');
-    sheet.setFrozenRows(1);
-  } else {
-    const currentHeaders = sheet.getRange(1, 1, 1, HEADERS.length).getValues()[0];
-    if (currentHeaders.indexOf('imageData') === -1) {
-      sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
-    }
-  }
-  return sheet;
-}
-
-function doGet() {
-  try {
-    const sheet = getOrCreateSheet();
-    const lastRow = sheet.getLastRow();
-    if (lastRow <= 1) return jsonOut({ status: 'ok', cards: [] });
-
-    const values = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();
-    const cards = values
-      .filter(r => r[0] !== '')
-      .map(r => {
-        const obj = {};
-        HEADERS.forEach((k, i) => {
-          obj[k] = k === 'updatedAt' ? (Number(r[i]) || 0) : String(r[i] ?? '');
-        });
-        return obj;
-      });
-    return jsonOut({ status: 'ok', cards });
-  } catch (err) {
-    return jsonOut({ status: 'error', message: err.message });
-  }
-}
-
-function doPost(e) {
-  try {
-    const body = JSON.parse(e.postData.contents || '{}');
-    const cards = Array.isArray(body.cards) ? body.cards : [];
-    const sheet = getOrCreateSheet();
-    const lastRow = sheet.getLastRow();
-    if (lastRow > 1) {
-      sheet.getRange(2, 1, lastRow - 1, HEADERS.length).clearContent();
-    }
-    if (cards.length > 0) {
-      const rows = cards.map(c => HEADERS.map(k => {
-        if (k === 'updatedAt') return Number(c[k]) || Date.now();
-        const val = String(c[k] ?? '');
-        return val.length > 49000 ? '' : val;
-      }));
-      sheet.getRange(2, 1, rows.length, HEADERS.length).setValues(rows);
-    }
-    return jsonOut({ status: 'ok', count: cards.length });
-  } catch (err) {
-    return jsonOut({ status: 'error', message: err.message });
-  }
-}
-
-function jsonOut(data) {
-  return ContentService.createTextOutput(JSON.stringify(data))
-    .setMimeType(ContentService.MimeType.JSON);
-}`;
-
-    // 初期サンプル名刺（SVGデータURL）
-    function createSampleCardSvg(company, name, role, sub) {
+    function createSampleCardSvgUrl(company, name, role, sub) {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="455" height="275" viewBox="0 0 455 275">
         <rect width="455" height="275" rx="12" fill="#ffffff"/>
-        <rect x="24" y="24" width="40" height="6" rx="3" fill="#059669"/>
-        <text x="26" y="62" font-family="sans-serif" font-size="14" font-weight="bold" fill="#334155">${company}</text>
+        <rect x="24" y="24" width="38" height="6" rx="3" fill="#059669"/>
+        <text x="26" y="62" font-family="sans-serif" font-size="14" font-weight="bold" fill="#475569">${company}</text>
         <text x="26" y="118" font-family="sans-serif" font-size="13" fill="#64748b">${role}</text>
         <text x="26" y="152" font-family="sans-serif" font-size="28" font-weight="bold" fill="#0f172a">${name}</text>
         <line x1="26" y1="188" x2="429" y2="188" stroke="#e2e8f0" stroke-width="1.5"/>
         <text x="26" y="218" font-family="sans-serif" font-size="12" fill="#475569">${sub}</text>
-        <text x="26" y="242" font-family="sans-serif" font-size="10" fill="#10b981">LOCAL OCR PRIVACY PROTECTED</text>
+        <text x="26" y="242" font-family="sans-serif" font-size="11" fill="#94a3b8">LOCAL OCR SAMPLE CARD</text>
       </svg>`;
       return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
     }
 
     const SAMPLE_CARDS = [
       {
-        id: 'local-sample-1',
-        name: '佐藤 健太',
-        nameKana: 'さとう けんた',
-        company: '株式会社ネクストイノベーション',
-        companyKana: 'ねくすといのべーしょん',
-        department: '情報システム部',
+        id: 'sample-local-1',
+        name: '山田 太郎',
+        nameKana: 'やまだ たろう',
+        company: '株式会社ミライデザイン',
+        companyKana: 'みらいでざいん',
+        department: '企画開発部',
         role: 'マネージャー',
         phone: '03-1234-5678',
-        email: 'k.sato@next-innov.example.jp',
+        email: 'yamada@mirai-design.example.jp',
         address: '〒100-0005 東京都千代田区丸の内1-1-1',
-        website: 'https://next-innov.example.jp',
+        website: 'https://mirai-design.example.jp',
         tag: '仕事・取引先',
-        memo: 'サンプル名刺です。「名刺を追加」から撮影すると、外部AIに送信せずブラウザ内のOCRだけで文字読み取り＆名刺枠の自動切り抜きを行います。',
-        imageData: createSampleCardSvg('株式会社ネクストイノベーション', '佐藤 健太', '情報システム部 マネージャー', 'TEL: 03-1234-5678 / k.sato@next-innov.example.jp'),
+        memo: 'サンプル名刺です。右上の「名刺を追加」から名刺画像を読み込むと、外部送信なしで自動切り抜き＆ローカルOCR認識を行います。',
+        imageData: createSampleCardSvgUrl('株式会社ミライデザイン', '山田 太郎', '企画開発部 マネージャー', 'TEL: 03-1234-5678 / yamada@mirai-design.example.jp'),
         updatedAt: Date.now() - 3600 * 1000
       }
     ];
 
-    // =========================================================================
-    // 状態管理変数
-    // =========================================================================
     let cards = [];
     let selectedTag = 'すべて';
     let searchQuery = '';
@@ -701,16 +697,15 @@ function jsonOut(data) {
     let currentView = 'grid';
     let activeCardId = null;
     let toastTimer = null;
-
-    // 編集中カードの高解像度キャンバス（再OCR・回転用）＆保存用軽量DataURL
-    let activeCropHighCanvas = null;
-    let backupFullHighCanvas = null;
-    let currentCroppedDataUrl = '';
-    let backupFullDataUrl = '';
-    let usingFullImage = false;
     let isOcrRunning = false;
 
-    // DOM要素
+    let currentCroppedDataUrl = '';
+    let backupFullDataUrl = '';
+    let activeCropHighCanvas = null;
+    let backupFullHighCanvas = null;
+    let usingFullImage = false;
+
+    // DOM要素の参照
     const searchInput = document.getElementById('searchInput');
     const clearSearchBtn = document.getElementById('clearSearchBtn');
     const sortSelect = document.getElementById('sortSelect');
@@ -728,8 +723,38 @@ function jsonOut(data) {
     const cardForm = document.getElementById('cardForm');
 
     // =========================================================================
-    // 初期化・ローカル保存・スプレッドシート同期
+    // 初期化・ローカル保存・スプレッドシート同期（ストレージ制限環境にも安全対応）
     // =========================================================================
+    const memoryStorageFallback = {};
+
+    function safeStorageGet(key) {
+      try {
+        return localStorage.getItem(key);
+      } catch (_) {
+        return Object.prototype.hasOwnProperty.call(memoryStorageFallback, key)
+          ? memoryStorageFallback[key]
+          : null;
+      }
+    }
+
+    function safeStorageSet(key, value) {
+      memoryStorageFallback[key] = String(value);
+      try {
+        localStorage.setItem(key, String(value));
+        return true;
+      } catch (e) {
+        console.warn('localStorage write fallback:', e);
+        return false;
+      }
+    }
+
+    function safeStorageRemove(key) {
+      delete memoryStorageFallback[key];
+      try {
+        localStorage.removeItem(key);
+      } catch (_) {}
+    }
+
     function init() {
       loadCards();
       renderTagFilters();
@@ -742,7 +767,7 @@ function jsonOut(data) {
     }
 
     function getGasUrl() {
-      return (localStorage.getItem(GAS_URL_STORAGE_KEY) || '').trim();
+      return (safeStorageGet(GAS_URL_STORAGE_KEY) || '').trim();
     }
 
     function updateSyncIndicators() {
@@ -757,7 +782,7 @@ function jsonOut(data) {
 
     function loadCards() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = safeStorageGet(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed)) {
@@ -773,11 +798,9 @@ function jsonOut(data) {
     }
 
     function saveCardsLocalOnly() {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
-      } catch (e) {
-        console.error('Storage error:', e);
-        showToast('ブラウザの保存容量が上限に近づいています');
+      const ok = safeStorageSet(STORAGE_KEY, JSON.stringify(cards));
+      if (!ok) {
+        showToast('ブラウザの保存制限により一時メモリに保持しました');
       }
     }
 
@@ -837,11 +860,58 @@ function jsonOut(data) {
     }
 
     // =========================================================================
-    // ブラウザ完結・名刺サイズの自動検出＆切り抜きアルゴリズム
+    // ブラウザ完結・名刺サイズの自動検出＆切り抜きアルゴリズム（HEIC・各種環境対応）
     // =========================================================================
-    function loadImageFromFile(file) {
+    function loadExternalScriptWithFallback(urls) {
       return new Promise((resolve, reject) => {
-        const url = URL.createObjectURL(file);
+        let index = 0;
+        const tryNext = () => {
+          if (index >= urls.length) {
+            reject(new Error('必要なライブラリの読み込みに失敗しました（ネットワーク制限を確認してください）'));
+            return;
+          }
+          const script = document.createElement('script');
+          script.src = urls[index++];
+          script.async = true;
+          script.onload = () => resolve();
+          script.onerror = () => {
+            script.remove();
+            tryNext();
+          };
+          document.head.appendChild(script);
+        };
+        tryNext();
+      });
+    }
+
+    function fileToDataUrl(blobOrFile) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('ファイルの読み取りに失敗しました'));
+        reader.readAsDataURL(blobOrFile);
+      });
+    }
+
+    function loadImageFromDataUrl(dataUrl) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        const timer = setTimeout(() => reject(new Error('画像デコードがタイムアウトしました')), 12000);
+        img.onload = () => {
+          clearTimeout(timer);
+          resolve(img);
+        };
+        img.onerror = () => {
+          clearTimeout(timer);
+          reject(new Error('画像をデコードできませんでした'));
+        };
+        img.src = dataUrl;
+      });
+    }
+
+    function loadImageViaObjectUrl(blobOrFile) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(blobOrFile);
         const img = new Image();
         const timer = setTimeout(() => {
           URL.revokeObjectURL(url);
@@ -855,19 +925,72 @@ function jsonOut(data) {
         img.onerror = () => {
           clearTimeout(timer);
           URL.revokeObjectURL(url);
-          reject(new Error('画像を読み込めませんでした'));
+          reject(new Error('ObjectURLから画像を読み込めませんでした'));
         };
         img.src = url;
       });
     }
 
-    function loadImageFromDataUrl(dataUrl) {
-      return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error('画像を読み込めませんでした'));
-        img.src = dataUrl;
-      });
+    /**
+     * JPG / PNG / WebP に加え、Windows上のiPhone写真（.HEIC/.HEIF）や制限付きiframe環境でも確実に読み込む
+     */
+    async function loadImageFromFile(file) {
+      const fileName = String(file.name || '').toLowerCase();
+      const fileType = String(file.type || '').toLowerCase();
+
+      if (fileType === 'application/pdf' || fileName.endsWith('.pdf')) {
+        throw new Error('PDFファイルは非対応です。JPGまたはPNGの名刺画像を選択してください。');
+      }
+
+      // 1. DataURL経由でのデコード（iframeやWebViewでも最も安定）
+      try {
+        const dataUrl = await fileToDataUrl(file);
+        if (dataUrl.startsWith('data:')) {
+          return await loadImageFromDataUrl(dataUrl);
+        }
+      } catch (_) {}
+
+      // 2. ObjectURL経由でのデコード
+      try {
+        return await loadImageViaObjectUrl(file);
+      } catch (_) {}
+
+      // 3. createImageBitmap経由でのデコード
+      if (typeof window.createImageBitmap === 'function') {
+        try {
+          const bmp = await createImageBitmap(file);
+          const c = document.createElement('canvas');
+          c.width = bmp.width;
+          c.height = bmp.height;
+          c.getContext('2d').drawImage(bmp, 0, 0);
+          if (typeof bmp.close === 'function') bmp.close();
+          return c;
+        } catch (_) {}
+      }
+
+      // 4. iPhoneのHEIC/HEIF画像をWindows PC等で選んだ場合、ブラウザ内でJPEGに自動変換（外部送信なし）
+      try {
+        if (!window.heic2any) {
+          await loadExternalScriptWithFallback([
+            'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js',
+            'https://unpkg.com/heic2any@0.0.4/dist/heic2any.min.js'
+          ]);
+        }
+        if (window.heic2any) {
+          const converted = await window.heic2any({
+            blob: file,
+            toType: 'image/jpeg',
+            quality: 0.9
+          });
+          const jpegBlob = Array.isArray(converted) ? converted[0] : converted;
+          const jpegDataUrl = await fileToDataUrl(jpegBlob);
+          return await loadImageFromDataUrl(jpegDataUrl);
+        }
+      } catch (heicErr) {
+        console.warn('HEIC fallback failed:', heicErr);
+      }
+
+      throw new Error('この画像形式を読み込めませんでした（JPGまたはPNG形式でお試しください）');
     }
 
     function createWorkingCanvas(img, maxSide = 1400) {
@@ -1304,126 +1427,106 @@ function jsonOut(data) {
       }
       result.phone = mobileCandidate || landlineCandidate;
 
-      // 4. 住所検出（〒郵便番号 または 都道府県・市区町村キーワード）
-      const prefRegex = /(東京都|北海道|(?:京都|大阪)府|.{2,3}県)/;
-      const cityRegex = /([^\s]{1,5}(?:市|区|郡|町|村).*[0-9０-９一二三四五六七八九十]+[-ー丁目番地号])/;
+      // 4. 郵便番号・住所検出
+      const prefRegex = /(北海道|青森県|岩手県|宮城県|秋田県|山形県|福島県|茨城県|栃木県|群馬県|埼玉県|千葉県|東京都|神奈川県|新潟県|富山県|石川県|福井県|山梨県|長野県|岐阜県|静岡県|愛知県|三重県|滋賀県|京都府|大阪府|兵庫県|奈良県|和歌山県|鳥取県|島根県|岡山県|広島県|山口県|徳島県|香川県|愛媛県|高知県|福岡県|佐賀県|長崎県|熊本県|大分県|宮崎県|鹿児島県|沖縄県)/;
+      const addrParts = [];
       for (let i = 0; i < rawLines.length; i++) {
         const norm = normalizeFullWidthAscii(rawLines[i]);
         const hasZip = /〒?\s*\d{3}-\d{4}/.test(norm);
         const hasPref = prefRegex.test(norm);
-        const hasCityAddr = cityRegex.test(norm) && !/TEL|FAX|@/i.test(norm);
-        if ((hasZip || hasPref || hasCityAddr) && !result.address) {
-          let addr = norm.replace(/^(住所|所在地)\s*[:：]?\s*/, '').trim();
-          if (i + 1 < rawLines.length && !usedLineIndices.has(i + 1)) {
-            const nextNorm = normalizeFullWidthAscii(rawLines[i + 1]);
-            if (/(ビル|階|[0-9]+-[0-9]+|F$|号室|タワー|センター|丁目|番地)/.test(nextNorm) &&
-                !/TEL|FAX|@|http|株式会社|有限会社|合同会社/i.test(nextNorm)) {
-              addr += ' ' + nextNorm;
-              usedLineIndices.add(i + 1);
-            }
+        const hasCityWard = /(市|区|町|村|丁目|番地|\d+-\d+-\d+|ビル|階|\d+F)/i.test(norm);
+
+        if (hasZip || hasPref || (addrParts.length > 0 && hasCityWard && !usedLineIndices.has(i))) {
+          const cleanedAddr = norm.replace(/\s*(TEL|FAX|Phone|Email|URL).*$/i, '').trim();
+          if (cleanedAddr) {
+            addrParts.push(cleanedAddr);
+            usedLineIndices.add(i);
           }
-          result.address = addr;
-          usedLineIndices.add(i);
         }
       }
+      if (addrParts.length > 0) {
+        result.address = addrParts.join(' ');
+      }
 
-      // 5. 会社名・屋号検出（法人格だけでなく事務所・クリニック・商店・工業なども幅広くカバー）
-      const corpRegex = /(株式会社|有限会社|合同会社|合資会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|医療法人|社会福祉法人|学校法人|税理士法人|司法書士法人|行政書士法人|弁護士法人|宗教法人|協同組合|（株）|\(株\)|（有）|\(有\)|Inc\.|Corp\.|Co\.,?\s*Ltd\.|LLC|事務所|クリニック|医院|病院|薬局|学園|大学|銀行|信用金庫|商事|工業|建設|興業|製作所|デザイン|スタジオ)/i;
+      // 5. 会社名・法人名検出
+      const corpKeywords = /(株式会社|有限会社|合同会社|合資会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|医療法人|社会福祉法人|学校法人|税理士法人|弁護士法人|司法書士法人|行政書士法人|監査法人|協同組合|Inc\.|Corp\.|Co\.,?\s*Ltd\.|LLC)/i;
       for (let i = 0; i < rawLines.length; i++) {
         if (usedLineIndices.has(i)) continue;
-        if (corpRegex.test(rawLines[i]) && !result.company) {
-          result.company = rawLines[i].trim();
+        if (corpKeywords.test(rawLines[i])) {
+          result.company = rawLines[i];
           usedLineIndices.add(i);
+          break;
         }
       }
 
       // 6. 役職・部署検出
-      const roleKeywords = [
-        '代表取締役会長', '代表取締役社長', '代表取締役', '取締役副社長', '専務取締役', '常務取締役', '取締役',
-        '執行役員', '代表社員', '代表パートナー', '代表', '理事長', '副理事長', '院長', '副院長', '学長', '校長', '園長', '所長', '支店長', '工場長', '店長', '編集長',
-        '事業部長', '本部長', '統括部長', '部長', '副部長', '次長', '課長代理', '課長', '係長', '主任', '主査', '主事',
-        'シニアマネージャー', 'ゼネラルマネージャー', 'マネージャー', 'マネジャー', 'チーフ', 'リーダー', 'スーパーバイザー',
-        'プロデューサー', 'ディレクター', 'エンジニア', 'デザイナー', 'コンサルタント', 'アドバイザー', 'プランナー', 'コーディネーター',
-        '税理士', '公認会計士', '弁護士', '司法書士', '行政書士', '社会保険労務士', '建築士',
-        'CEO', 'COO', 'CTO', 'CFO'
-      ];
-      const deptRegex = /(本部|事業部|営業部|開発部|企画部|総務部|人事部|経理部|広報部|情報システム部|システム部|技術部|製造部|推進部|管理部|ソリューション|部|課|室|グループ|チーム|センター|支店|支社|営業所|事務局|研究所|ディビジョン)/;
+      const roleKeywords = /(代表取締役|取締役|執行役員|社長|副社長|専務|常務|本部長|事業部長|部長|次長|課長|係長|主任|店長|工場長|所長|室長|グループ長|マネージャー|マネジャー|ディレクター|プロデューサー|リーダー|チーフ|アドバイザー|コンサルタント|エンジニア|デザイナー|プランナー|代表|理事長|院長|教授|准教授|CEO|COO|CFO|CTO|CMO)/i;
+      const deptKeywords = /(本部|事業部|営業部|開発部|企画部|総務部|人事部|経理部|広報部|技術部|製造部|管理部|推進部|システム部|デザイン部|マーケティング部|サポート部|センター|グループ|チーム|セクション|支店|支社|営業所|研究所|事務局|[^\s]{1,10}[部課室係])/;
 
       for (let i = 0; i < rawLines.length; i++) {
         if (usedLineIndices.has(i)) continue;
         const line = rawLines[i];
-        if (/[0-9]{4,}|@|http/i.test(line)) continue;
+        const hasRole = roleKeywords.test(line);
+        const hasDept = deptKeywords.test(line);
 
-        let matchedRole = '';
-        for (const rk of roleKeywords) {
-          if (line.includes(rk)) {
-            matchedRole = rk;
-            break;
-          }
-        }
-
-        if (matchedRole && !result.role) {
-          const rest = line.replace(matchedRole, '').trim();
-          if (rest && deptRegex.test(rest) && !result.department) {
-            result.department = rest;
-            result.role = matchedRole;
-          } else {
+        if (hasDept && hasRole) {
+          const parts = line.split(/\s+/);
+          if (parts.length >= 2) {
+            const rIdx = parts.findIndex((p) => roleKeywords.test(p));
+            if (rIdx > 0) {
+              if (!result.department) result.department = parts.slice(0, rIdx).join(' ');
+              if (!result.role) result.role = parts.slice(rIdx).join(' ');
+            } else {
+              if (!result.role) result.role = parts[0];
+              if (!result.department) result.department = parts.slice(1).join(' ');
+            }
+          } else if (!result.role) {
             result.role = line;
           }
           usedLineIndices.add(i);
-          continue;
-        }
-
-        if (deptRegex.test(line) && !result.department && line.length <= 28) {
+        } else if (hasRole && !result.role && line.length <= 20) {
+          result.role = line;
+          usedLineIndices.add(i);
+        } else if (hasDept && !result.department && line.length <= 24) {
           result.department = line;
           usedLineIndices.add(i);
         }
       }
 
-      // 7. ふりがな・ローマ字名（氏名かな推定）検出
+      // 7. ふりがな行（ひらがな・カタカナのみで構成された短い行）検出
       for (let i = 0; i < rawLines.length; i++) {
         if (usedLineIndices.has(i)) continue;
-        const clean = rawLines[i].trim();
-        if (/^[ぁ-んァ-ヶー\s]{3,18}$/.test(clean) && !result.nameKana) {
-          result.nameKana = katakanaToHiragana(clean);
+        const line = rawLines[i];
+        if (/^[ぁ-んァ-ヶー\s]{3,18}$/.test(line) && !corpKeywords.test(line)) {
+          result.nameKana = katakanaToHiragana(line.trim());
           usedLineIndices.add(i);
+          break;
         }
       }
 
-      // 8. 氏名検出（ノイズが1〜2文字混ざっても人名らしい漢字2〜7文字を抽出）
-      const excludeWords = /TEL|FAX|Phone|Mail|URL|Web|Mobile|〒|東京都|北海道|京都府|大阪府|県|市|区|町|丁目|番地|ビル|株式会社|有限会社|合同会社|[0-9]{2,}/i;
+      // 8. 氏名検出（残った行のうち、2〜10文字程度の日本人氏名またはローマ字氏名らしい行を優先）
       for (let i = 0; i < rawLines.length; i++) {
         if (usedLineIndices.has(i)) continue;
-        const line = rawLines[i].replace(/^[^一-龠々ぁ-んァ-ヶA-Za-z]+|[^一-龠々ぁ-んァ-ヶA-Za-z]+$/g, '').trim();
-        if (!line || excludeWords.test(line)) continue;
+        const line = rawLines[i];
+        if (/\d{2,}|https?:|www\.|@/.test(line)) continue;
 
-        const noSpace = line.replace(/\s+/g, '');
-        if (/^[一-龠々〆ヵヶぁ-んァ-ヶ]{2,8}$/.test(noSpace) && /[一-龠々]/.test(noSpace)) {
+        const compact = line.replace(/\s+/g, '');
+        const isJapaneseName = /^[一-龠々〆ヵヶぁ-んァ-ヶ]{2,8}$/.test(compact);
+        const isRomanName = /^[A-Z][a-z]+\s+[A-Z][a-zA-Z-]+$/.test(line);
+
+        if (isJapaneseName || isRomanName) {
           result.name = line;
           usedLineIndices.add(i);
           break;
         }
       }
 
-      // 氏名がまだ空の場合、残った短い行や英字名（Taro Yamada等）を拾う
-      if (!result.name) {
-        for (let i = 0; i < rawLines.length; i++) {
-          if (usedLineIndices.has(i)) continue;
-          const line = rawLines[i].trim();
-          if (!excludeWords.test(line) && line.length >= 2 && line.length <= 20) {
-            result.name = line;
-            usedLineIndices.add(i);
-            break;
-          }
-        }
-      }
-
-      // 会社名がまだ空で、残りの行に長めの組織名らしい行があれば会社名候補に入れる
+      // 会社名がまだ空で、未使用の日本語行が残っている場合の補完
       if (!result.company) {
         for (let i = 0; i < rawLines.length; i++) {
           if (usedLineIndices.has(i)) continue;
-          const line = rawLines[i].trim();
-          if (!excludeWords.test(line) && line.length >= 3 && line.length <= 26) {
+          const line = rawLines[i];
+          if (!/\d{3,}|@|http/i.test(line) && line.length >= 3 && line.length <= 28) {
             result.company = line;
             usedLineIndices.add(i);
             break;
@@ -1434,11 +1537,132 @@ function jsonOut(data) {
       return result;
     }
 
-    async function runLocalOcrOnCanvas(targetCanvas) {
-      if (!window.Tesseract) {
-        throw new Error('OCRエンジン(Tesseract.js)の読み込みに失敗しました。通信環境を確認してください。');
+    function formatOcrErrorMessage(err) {
+      if (!err) return '不明なエラーが発生しました';
+      if (typeof err === 'string') return err;
+      if (err.message) return err.message;
+      if (err.error && err.error.message) return err.error.message;
+      if (err.type === 'error') return 'OCRワーカーまたは辞書データの通信がブロックされました';
+      try {
+        return JSON.stringify(err);
+      } catch (_) {
+        return String(err);
       }
+    }
+
+    function showOcrErrorBox(title, detail) {
+      const box = document.getElementById('ocrErrorBox');
+      const titleEl = document.getElementById('ocrErrorTitle');
+      const detailEl = document.getElementById('ocrErrorDetail');
+      if (!box) return;
+      titleEl.textContent = title;
+      detailEl.textContent = detail;
+      box.classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function hideOcrErrorBox() {
+      const box = document.getElementById('ocrErrorBox');
+      if (box) box.classList.add('hidden');
+    }
+
+    async function ensureTesseractLoaded() {
+      if (window.Tesseract) return;
+      await loadExternalScriptWithFallback([
+        'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
+        'https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js',
+        'https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js'
+      ]);
+      if (!window.Tesseract) {
+        throw new Error('OCRライブラリ(Tesseract.js)を読み込めませんでした。インターネット接続または社内ネットワーク制限を確認してください。');
+      }
+    }
+
+    /**
+     * IndexedDB制限エラーを回避（cacheMethod: 'none'）し、複数CDNミラーへ自動フォールバックしてワーカーを起動
+     */
+    async function createResilientOcrWorker(loggerFn) {
+      await ensureTesseractLoaded();
+
+      const configs = [
+        // 構成1: 標準jsDelivr（軽量・高精度3MBモデル）+ IndexedDB不使用（キャッシュ破損・iframe制限回避）
+        {
+          langs: ['jpn', 'eng'],
+          options: {
+            cacheMethod: 'none',
+            logger: loggerFn
+          }
+        },
+        // 構成2: unpkgワーカー + projectnaptha高速軽量辞書へのフォールバック
+        {
+          langs: 'jpn+eng',
+          options: {
+            workerPath: 'https://unpkg.com/tesseract.js@5.1.1/dist/worker.min.js',
+            corePath: 'https://unpkg.com/tesseract.js-core@5.1.0',
+            langPath: 'https://tessdata.projectnaptha.com/4.0.0_fast',
+            cacheMethod: 'none',
+            logger: loggerFn
+          }
+        },
+        // 構成3: Blob Workerがセキュリティ制限されるブラウザ向け（workerBlobURL: false）
+        {
+          langs: ['jpn', 'eng'],
+          options: {
+            cacheMethod: 'none',
+            workerBlobURL: false,
+            logger: loggerFn
+          }
+        }
+      ];
+
+      let lastErr = null;
+      for (const cfg of configs) {
+        let worker = null;
+        try {
+          worker = await new Promise((resolve, reject) => {
+            let settled = false;
+            const opts = {
+              ...cfg.options,
+              errorHandler: (wErr) => {
+                console.warn('Tesseract worker errorHandler:', wErr);
+                if (!settled) {
+                  settled = true;
+                  reject(new Error(formatOcrErrorMessage(wErr)));
+                }
+              }
+            };
+            Tesseract.createWorker(cfg.langs, 1, opts)
+              .then((w) => {
+                if (!settled) {
+                  settled = true;
+                  resolve(w);
+                } else {
+                  w.terminate().catch(() => {});
+                }
+              })
+              .catch((e) => {
+                if (!settled) {
+                  settled = true;
+                  reject(e);
+                }
+              });
+          });
+          return worker;
+        } catch (err) {
+          lastErr = err;
+          console.warn('OCR worker init attempt failed, trying next mirror...', err);
+          if (worker) {
+            try { await worker.terminate(); } catch (_) {}
+          }
+        }
+      }
+
+      throw new Error(`OCR辞書の読み込みに失敗しました: ${formatOcrErrorMessage(lastErr)}`);
+    }
+
+    async function runLocalOcrOnCanvas(targetCanvas) {
       isOcrRunning = true;
+      hideOcrErrorBox();
       const scanStatus = document.getElementById('scanStatus');
       const scanStatusText = document.getElementById('scanStatusText');
       const pctEl = document.getElementById('scanProgressPct');
@@ -1452,39 +1676,46 @@ function jsonOut(data) {
       let worker = null;
       try {
         const enhancedCanvas = createOcrEnhancedCanvas(targetCanvas);
+        // Canvas要素の直接渡しによるクローンエラーを防ぐためDataURL文字列に変換して渡す
+        const enhancedDataUrl = enhancedCanvas.toDataURL('image/jpeg', 0.92);
 
-        worker = await Tesseract.createWorker(['jpn', 'eng'], 1, {
-          logger: (m) => {
-            if (m.status === 'loading tesseract core' || m.status === 'initializing tesseract') {
-              scanStatusText.textContent = 'ブラウザ内OCRエンジンを起動中...';
-            } else if (m.status === 'loading language traineddata') {
-              const p = Math.round((m.progress || 0) * 40);
-              scanStatusText.textContent = '日本語・英語OCR辞書を読み込み中（初回のみ少し時間がかかります）...';
-              pctEl.textContent = `${p}%`;
-              barEl.style.width = `${p}%`;
-            } else if (m.status === 'recognizing text') {
-              const p = 40 + Math.round((m.progress || 0) * 60);
-              scanStatusText.textContent = '名刺レイアウト解析で文字を認識中（外部送信なし）...';
-              pctEl.textContent = `${p}%`;
-              barEl.style.width = `${p}%`;
-            }
+        worker = await createResilientOcrWorker((m) => {
+          if (m.status === 'loading tesseract core' || m.status === 'initializing tesseract') {
+            scanStatusText.textContent = 'ブラウザ内OCRエンジンを起動中...';
+          } else if (m.status === 'loading language traineddata') {
+            const p = Math.round((m.progress || 0) * 40);
+            scanStatusText.textContent = '日本語・英語OCR辞書を読み込み中...';
+            pctEl.textContent = `${p}%`;
+            barEl.style.width = `${p}%`;
+          } else if (m.status === 'recognizing text') {
+            const p = 40 + Math.round((m.progress || 0) * 60);
+            scanStatusText.textContent = '名刺レイアウト解析で文字を認識中（外部送信なし）...';
+            pctEl.textContent = `${p}%`;
+            barEl.style.width = `${p}%`;
           }
         });
 
-        // PSM 11 (Sparse text: 名刺のように大小バラバラの位置に散らばった文字を漏れなく拾うモード)
-        await worker.setParameters({
-          tessedit_pageseg_mode: '11',
-          preserve_interword_spaces: '1'
-        });
+        // PSM 11 (Sparse text: 名刺のように散らばった文字を拾うモード)
+        try {
+          await worker.setParameters({
+            tessedit_pageseg_mode: '11',
+            preserve_interword_spaces: '1'
+          });
+        } catch (paramErr) {
+          console.warn('setParameters skipped:', paramErr);
+        }
 
-        let { data } = await worker.recognize(enhancedCanvas);
+        let { data } = await worker.recognize(enhancedDataUrl);
         let parsed = parseJapaneseBusinessCardText(data?.text || '');
 
-        // 万一前処理画像でほとんど読めなかった場合は、無加工の元キャンバス＋PSM 6でもう一度リトライ
+        // 前処理画像でほとんど読めなかった場合は、無加工の元画像でもう一度リトライ
         if (parsed.lines.length <= 1) {
           scanStatusText.textContent = '別モード（元画像カラー解析）で再試行しています...';
-          await worker.setParameters({ tessedit_pageseg_mode: '6' });
-          const retry = await worker.recognize(targetCanvas);
+          try {
+            await worker.setParameters({ tessedit_pageseg_mode: '6' });
+          } catch (_) {}
+          const rawDataUrl = targetCanvas.toDataURL('image/jpeg', 0.92);
+          const retry = await worker.recognize(rawDataUrl);
           const retryParsed = parseJapaneseBusinessCardText(retry?.data?.text || '');
           if (retryParsed.lines.length > parsed.lines.length) {
             parsed = retryParsed;
@@ -1494,13 +1725,20 @@ function jsonOut(data) {
         applyParsedFieldsToForm(parsed);
         renderOcrHelperChips(parsed.lines);
 
-        // 読み取った生テキストを下部の補助パネルを自動で開いて確認しやすくする
         if (parsed.lines.length > 0) {
           document.getElementById('ocrRawHelper').open = true;
           showToast(`ローカルOCR完了！（${parsed.lines.length}行検出）ズレがある項目は下のチップをタップして修正できます`);
         } else {
           showToast('文字を検出できませんでした。「90°回転」→「再OCR」か、下の「スマホ内蔵スキャン」をお試しください');
         }
+      } catch (ocrErr) {
+        const msg = formatOcrErrorMessage(ocrErr);
+        console.error('OCR execution error:', ocrErr);
+        showOcrErrorBox(
+          'OCRエンジンの読み込み・解析エラー（名刺画像の切り抜き添付は完了しています）',
+          `${msg} ※社内Wi-Fi等で外部ライブラリ通信がブロックされている場合は、下の「スマホ内蔵スキャンで一発自動入力」または手入力でそのまま画像ごと保存できます。`
+        );
+        showToast('OCR読込エラー（画像は切り抜き済みです）');
       } finally {
         if (worker) {
           try { await worker.terminate(); } catch (_) {}
@@ -1552,6 +1790,12 @@ function jsonOut(data) {
       const file = inputEl.files && inputEl.files[0];
       if (!file || isOcrRunning) return;
 
+      hideOcrErrorBox();
+      const scanStatus = document.getElementById('scanStatus');
+      const scanStatusText = document.getElementById('scanStatusText');
+      scanStatus.classList.remove('hidden');
+      scanStatusText.textContent = '名刺画像を読み込んでサイズを自動検出中...';
+
       try {
         const img = await loadImageFromFile(file);
         const workingCanvas = createWorkingCanvas(img, 1800);
@@ -1575,8 +1819,11 @@ function jsonOut(data) {
         // 切り抜いた名刺キャンバスに対してローカルOCRを実行
         await runLocalOcrOnCanvas(activeCropHighCanvas);
       } catch (err) {
-        console.error('Local OCR Error:', err);
-        showToast(`読み取りエラー: ${String(err.message || err).slice(0, 80)}`);
+        scanStatus.classList.add('hidden');
+        const msg = formatOcrErrorMessage(err);
+        console.error('Image Load Error:', err);
+        showOcrErrorBox('画像ファイルの読み込みエラー', msg);
+        showToast(`画像読み込みエラー: ${msg.slice(0, 60)}`);
       } finally {
         inputEl.value = '';
       }
@@ -1814,6 +2061,7 @@ function jsonOut(data) {
 
     function openFormModal(card = null) {
       cardForm.reset();
+      hideOcrErrorBox();
       document.getElementById('scanStatus').classList.add('hidden');
       document.getElementById('toggleOriginalImgBtn').classList.add('hidden');
       document.getElementById('ocrRawHelper').classList.add('hidden');
@@ -2001,8 +2249,8 @@ function jsonOut(data) {
 
       document.getElementById('saveSettingsBtn').addEventListener('click', () => {
         const gasUrl = document.getElementById('inputGasUrl').value.trim();
-        if (gasUrl) localStorage.setItem(GAS_URL_STORAGE_KEY, gasUrl);
-        else localStorage.removeItem(GAS_URL_STORAGE_KEY);
+        if (gasUrl) safeStorageSet(GAS_URL_STORAGE_KEY, gasUrl);
+        else safeStorageRemove(GAS_URL_STORAGE_KEY);
 
         updateSyncIndicators();
         closeSettingsModal();
@@ -2016,7 +2264,7 @@ function jsonOut(data) {
       });
 
       document.getElementById('clearSettingsBtn').addEventListener('click', () => {
-        localStorage.removeItem(GAS_URL_STORAGE_KEY);
+        safeStorageRemove(GAS_URL_STORAGE_KEY);
         document.getElementById('inputGasUrl').value = '';
         updateSyncIndicators();
         showToast('連携URLをクリアしました');
