@@ -359,6 +359,29 @@
               <div id="ocrLinesChips" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pt-1"></div>
             </div>
           </details>
+
+          <!-- スマホ標準の内蔵OCR（iPhoneテキストスキャン / Googleレンズ）連携による超高精度・一括自動入力 -->
+          <details class="bg-white/95 border border-emerald-300 rounded-xl p-3 text-xs shadow-sm">
+            <summary class="font-bold text-emerald-900 cursor-pointer select-none flex items-center justify-between">
+              <span class="flex items-center gap-1.5">
+                <i data-lucide="sparkles" class="w-4 h-4 text-emerald-600"></i>
+                読み取りが弱い時：スマホ内蔵スキャンで一発自動入力（超高精度・外部送信なし）
+              </span>
+              <span class="text-[11px] font-semibold text-brand-700 underline shrink-0 ml-2">開く</span>
+            </summary>
+            <div class="mt-2.5 space-y-2 text-slate-600 leading-relaxed">
+              <p class="text-[11px]">
+                iPhone（入力欄をタップ ＞ <strong>「テキストをスキャン」</strong>）やAndroid標準カメラの文字コピーを使うと、<strong>外部通信ゼロのままAI並みの精度</strong>で一瞬で読み取れます。下の枠にスキャン（または貼り付け）すると自動で各項目へ振り分けます。
+              </p>
+              <textarea id="nativeOcrPasteBox" rows="3" placeholder="ここをタップしてスマホの「テキストをスキャン」で名刺を映すか、コピーした名刺文字を貼り付けてください..." class="w-full px-3 py-2 text-xs border border-emerald-300 rounded-lg bg-emerald-50/30 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/30"></textarea>
+              <div class="flex justify-end">
+                <button id="applyNativeOcrBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-lg shadow-sm transition-colors">
+                  <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+                  <span>このテキストから全項目へ自動入力</span>
+                </button>
+              </div>
+            </div>
+          </details>
         </div>
 
         <!-- 入力フォーム項目 -->
@@ -867,199 +890,15 @@ function jsonOut(data) {
     }
 
     /**
-     * 画像外周の背景色（机の色）を推定し、色差とエッジ強度から名刺の矩形領域を自動検出する
-     */
-    function detectCardBoundsLocally(sourceCanvas) {
-      const sampleMax = 260;
-      let sw = sourceCanvas.width;
-      let sh = sourceCanvas.height;
-      if (sw > sampleMax || sh > sampleMax) {
-        if (sw >= sh) {
-          sh = Math.max(20, Math.round((sh * sampleMax) / sw));
-          sw = sampleMax;
-        } else {
-          sw = Math.max(20, Math.round((sw * sampleMax) / sh));
-          sh = sampleMax;
-        }
-      }
-
-      const mini = document.createElement('canvas');
-      mini.width = sw;
-      mini.height = sh;
-      const ctx = mini.getContext('2d');
-      ctx.drawImage(sourceCanvas, 0, 0, sw, sh);
-      const data = ctx.getImageData(0, 0, sw, sh).data;
-
-      // 外周ピクセルから背景（机）の中央値RGBを算出
-      const rs = [], gs = [], bs = [];
-      const marginX = Math.max(2, Math.floor(sw * 0.04));
-      const marginY = Math.max(2, Math.floor(sh * 0.04));
-
-      for (let y = 0; y < sh; y++) {
-        for (let x = 0; x < sw; x++) {
-          if (x < marginX || x >= sw - marginX || y < marginY || y >= sh - marginY) {
-            const idx = (y * sw + x) * 4;
-            rs.push(data[idx]);
-            gs.push(data[idx + 1]);
-            bs.push(data[idx + 2]);
-          }
-        }
-      }
-      rs.sort((a, b) => a - b);
-      gs.sort((a, b) => a - b);
-      bs.sort((a, b) => a - b);
-      const mid = Math.floor(rs.length / 2);
-      const bgR = rs[mid] || 128;
-      const bgG = gs[mid] || 128;
-      const bgB = bs[mid] || 128;
-
-      // 各ピクセルの背景色との距離マスクを作成
-      const mask = new Uint8Array(sw * sh);
-      let fgCount = 0;
-      const diffThreshold = 68; // RGB合計差分のしきい値
-
-      for (let y = 1; y < sh - 1; y++) {
-        for (let x = 1; x < sw - 1; x++) {
-          const idx = (y * sw + x) * 4;
-          const colorDiff =
-            Math.abs(data[idx] - bgR) +
-            Math.abs(data[idx + 1] - bgG) +
-            Math.abs(data[idx + 2] - bgB);
-          if (colorDiff > diffThreshold) {
-            mask[y * sw + x] = 1;
-            fgCount++;
-          }
-        }
-      }
-
-      const totalPixels = sw * sh;
-      // 画面全体がほぼ同じ色、または既に画面いっぱいに名刺が写っている場合はクロップ不要
-      if (fgCount < totalPixels * 0.08 || fgCount > totalPixels * 0.92) {
-        return null;
-      }
-
-      // 行・列ごとの前景密度を計算し、ノイズを除外して名刺の上下左右端を特定
-      const rowCounts = new Float32Array(sh);
-      const colCounts = new Float32Array(sw);
-      for (let y = 0; y < sh; y++) {
-        let sum = 0;
-        for (let x = 0; x < sw; x++) sum += mask[y * sw + x];
-        rowCounts[y] = sum / sw;
-      }
-      for (let x = 0; x < sw; x++) {
-        let sum = 0;
-        for (let y = 0; y < sh; y++) sum += mask[y * sw + x];
-        colCounts[x] = sum / sh;
-      }
-
-      const rowThresh = 0.18;
-      const colThresh = 0.18;
-      let top = 0, bottom = sh - 1, left = 0, right = sw - 1;
-      while (top < sh && rowCounts[top] < rowThresh) top++;
-      while (bottom > top && rowCounts[bottom] < rowThresh) bottom--;
-      while (left < sw && colCounts[left] < colThresh) left++;
-      while (right > left && colCounts[right] < colThresh) right--;
-
-      const boxW = right - left;
-      const boxH = bottom - top;
-      const areaRatio = (boxW * boxH) / totalPixels;
-
-      // 極端に小さい領域やほぼ全体と同じ場合は全体画像を使う
-      if (boxW < sw * 0.25 || boxH < sh * 0.25 || areaRatio > 0.93) {
-        return null;
-      }
-
-      // わずかに余白（1.5%）を持たせて元キャンバスの座標へ変換
-      const padX = Math.round(sw * 0.015);
-      const padY = Math.round(sh * 0.015);
-      const x1 = Math.max(0, left - padX) / sw;
-      const y1 = Math.max(0, top - padY) / sh;
-      const x2 = Math.min(sw, right + padX) / sw;
-      const y2 = Math.min(sh, bottom + padY) / sh;
-
-      return {
-        sx: Math.round(x1 * sourceCanvas.width),
-        sy: Math.round(y1 * sourceCanvas.height),
-        sw: Math.max(1, Math.round((x2 - x1) * sourceCanvas.width)),
-        sh: Math.max(1, Math.round((y2 - y1) * sourceCanvas.height))
-      };
-    }
-
-    function cropCanvasByRect(sourceCanvas, rect) {
-      if (!rect) return sourceCanvas;
-      const out = document.createElement('canvas');
-      out.width = rect.sw;
-      out.height = rect.sh;
-      out.getContext('2d').drawImage(
-        sourceCanvas,
-        rect.sx, rect.sy, rect.sw, rect.sh,
-        0, 0, rect.sw, rect.sh
-      );
-      return out;
-    }
-
-    function rotateCanvas90(canvas) {
-      const out = document.createElement('canvas');
-      out.width = canvas.height;
-      out.height = canvas.width;
-      const ctx = out.getContext('2d');
-      ctx.translate(out.width, 0);
-      ctx.rotate(Math.PI / 2);
-      ctx.drawImage(canvas, 0, 0);
-      return out;
-    }
-
-    /**
-     * 解像度を適度に落として軽量JPEG化（スプレッドシートのセルにも余裕で収まる15〜30KB）
-     */
-    function compressCanvasForStorage(sourceCanvas) {
-      const attempts = [
-        { maxSide: 480, quality: 0.65 },
-        { maxSide: 420, quality: 0.58 },
-        { maxSide: 360, quality: 0.50 },
-        { maxSide: 300, quality: 0.45 }
-      ];
-      for (const { maxSide, quality } of attempts) {
-        let w = sourceCanvas.width;
-        let h = sourceCanvas.height;
-        if (w > maxSide || h > maxSide) {
-          if (w >= h) {
-            h = Math.round((h * maxSide) / w);
-            w = maxSide;
-          } else {
-            w = Math.round((w * maxSide) / h);
-            h = maxSide;
-          }
-        }
-        const out = document.createElement('canvas');
-        out.width = Math.max(1, w);
-        out.height = Math.max(1, h);
-        const ctx = out.getContext('2d');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, out.width, out.height);
-        ctx.drawImage(sourceCanvas, 0, 0, out.width, out.height);
-        const dataUrl = out.toDataURL('image/jpeg', quality);
-        if (dataUrl.length <= MAX_IMAGE_DATA_LENGTH) {
-          return dataUrl;
-        }
-      }
-      const fallback = document.createElement('canvas');
-      fallback.width = 240;
-      fallback.height = 150;
-      fallback.getContext('2d').drawImage(sourceCanvas, 0, 0, 240, 150);
-      return fallback.toDataURL('image/jpeg', 0.4);
-    }
-
-    /**
-     * OCR精度を高めるための前処理キャンバス（グレースケール＋コントラスト強調）
+     * OCR精度を高めるための前処理キャンバス（積分画像を使った局所影ムラ除去＋高解像度コントラスト最適化）
      */
     function createOcrEnhancedCanvas(sourceCanvas) {
-      const targetMax = 1400;
+      const targetMax = 1800;
       let w = sourceCanvas.width;
       let h = sourceCanvas.height;
-      // 小さすぎる画像は少し拡大した方がTesseractの認識率が上がる
-      if (Math.max(w, h) < 900) {
-        const scale = 1000 / Math.max(w, h);
+      // 小さい文字（住所やメール）が潰れないよう十分な解像度に引き上げる
+      if (Math.max(w, h) < 1300) {
+        const scale = 1400 / Math.max(w, h);
         w = Math.round(w * scale);
         h = Math.round(h * scale);
       } else if (Math.max(w, h) > targetMax) {
@@ -1078,27 +917,67 @@ function jsonOut(data) {
 
       const imgData = ctx.getImageData(0, 0, w, h);
       const d = imgData.data;
+      const pixelCount = w * h;
+      const gray = new Uint8Array(pixelCount);
 
-      // 輝度の最小・最大を調べてコントラストを自動ストレッチ
-      let minLum = 255, maxLum = 0;
-      for (let i = 0; i < d.length; i += 16) {
-        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-        if (lum < minLum) minLum = lum;
-        if (lum > maxLum) maxLum = lum;
+      let totalLum = 0;
+      for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+        const lum = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+        gray[p] = lum;
+        totalLum += lum;
       }
-      const range = Math.max(40, maxLum - minLum);
 
-      for (let i = 0; i < d.length; i += 4) {
-        let lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-        lum = ((lum - minLum) / range) * 255;
-        // 薄い背景ノイズを白に飛ばし、文字をくっきりさせる
-        if (lum > 215) lum = 255;
-        else if (lum < 55) lum = Math.max(0, lum * 0.7);
-        const v = Math.max(0, Math.min(255, Math.round(lum)));
-        d[i] = v;
-        d[i + 1] = v;
-        d[i + 2] = v;
+      // 濃い背景に白抜き文字の名刺だった場合は白黒反転させて黒文字化する
+      const avgLum = totalLum / Math.max(1, pixelCount);
+      if (avgLum < 105) {
+        for (let p = 0; p < pixelCount; p++) {
+          gray[p] = 255 - gray[p];
+        }
       }
+
+      // 積分画像（Integral Image）を作成してスマホの影や照明ムラを高速にフラット化する
+      const stride = w + 1;
+      const integral = new Uint32Array((w + 1) * (h + 1));
+      for (let y = 0; y < h; y++) {
+        let rowSum = 0;
+        const srcOff = y * w;
+        const prevOff = y * stride;
+        const currOff = (y + 1) * stride;
+        for (let x = 0; x < w; x++) {
+          rowSum += gray[srcOff + x];
+          integral[currOff + x + 1] = integral[prevOff + x + 1] + rowSum;
+        }
+      }
+
+      const radius = Math.max(18, Math.round(Math.min(w, h) / 24));
+      for (let y = 0; y < h; y++) {
+        const y0 = Math.max(0, y - radius);
+        const y1 = Math.min(h, y + radius + 1);
+        for (let x = 0; x < w; x++) {
+          const x0 = Math.max(0, x - radius);
+          const x1 = Math.min(w, x + radius + 1);
+          const area = (x1 - x0) * (y1 - y0);
+          const sum =
+            integral[y1 * stride + x1] -
+            integral[y0 * stride + x1] -
+            integral[y1 * stride + x0] +
+            integral[y0 * stride + x0];
+          const localBg = sum / area;
+          const g = gray[y * w + x];
+
+          // 局所背景に対して文字部分だけを濃く残し、影になった背景は白に揃える
+          let v = 255;
+          if (g < localBg - 10) {
+            const ratio = g / Math.max(1, localBg);
+            v = Math.max(0, Math.min(240, Math.round(Math.pow(ratio, 2.2) * 235)));
+          }
+          const idx = (y * w + x) * 4;
+          d[idx] = v;
+          d[idx + 1] = v;
+          d[idx + 2] = v;
+        }
+      }
+
       ctx.putImageData(imgData, 0, 0);
       return canvas;
     }
@@ -1115,12 +994,61 @@ function jsonOut(data) {
     function normalizeFullWidthAscii(str) {
       return String(str || '')
         .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
-        .replace(/[ー−―‐]/g, '-')
+        .replace(/[ー−―‐‑–—]/g, '-')
+        .replace(/[：]/g, ':')
+        .replace(/[＠]/g, '@')
+        .replace(/[．。]/g, (m, offset, full) => {
+          // 英数字に挟まれた句点・全角ピリオドは半角ドットに補正
+          const prev = full[offset - 1] || '';
+          const next = full[offset + 1] || '';
+          return /[A-Za-z0-9]/.test(prev) || /[A-Za-z0-9]/.test(next) ? '.' : m;
+        })
         .replace(/　/g, ' ');
     }
 
     /**
-     * OCR結果テキストを日本の名刺ルールに基づいて各項目へ自動抽出する
+     * Tesseract日本語OCR特有の「1文字ごとの不要な半角スペース（例: 株 式 会 社 → 株式会社）」を除去・整形する
+     */
+    function cleanOcrLineSpacing(rawLine) {
+      let s = String(rawLine || '')
+        .replace(/[|｜¦«»「」『』【】〔〕]/g, ' ')
+        .replace(/[\u200B-\u200D\uFEFF]/g, '');
+
+      // 日本語文字（漢字・かな・長音）に挟まれたハイフン誤変換を長音に戻す対策の前に全角英数を半角化
+      s = s.replace(/[Ａ-Ｚａ-ｚ０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+
+      // 2つ以上の連続スペースは「意味のある区切り（部署と役職、姓と名など）」としてタブに一時退避
+      s = s.replace(/ {2,}|　+/g, '\t');
+
+      // 日本語文字同士の間に入った単一半角スペースを繰り返し結合（株 式 会 社 → 株式会社）
+      const jpChar = '[一-龠々〆ヵヶぁ-んァ-ヶー]';
+      const jpSpaceRe = new RegExp(`(${jpChar}) (${jpChar})`, 'g');
+      s = s.replace(jpSpaceRe, '$1$2').replace(jpSpaceRe, '$1$2');
+
+      // 郵便マーク・電話番号・ハイフン周りの不要スペースを除去（0 3 - 1 2 3 4 → 03-1234）
+      s = s.replace(/〒\s*(\d)/g, '〒$1');
+      s = s.replace(/(\d)\s+(?=\d)/g, '$1').replace(/(\d)\s+(?=\d)/g, '$1');
+      s = s.replace(/(\d)\s*[-ー−―‐]\s*(\d)/g, '$1-$2').replace(/(\d)\s*[-ー−―‐]\s*(\d)/g, '$1-$2');
+
+      // TEL / FAX / URL / Mail などのラベル文字間スペースを結合
+      s = s.replace(/\bT\s*E\s*L\b/gi, 'TEL')
+           .replace(/\bF\s*A\s*X\b/gi, 'FAX')
+           .replace(/\bU\s*R\s*L\b/gi, 'URL')
+           .replace(/\bE\s*-\s*m\s*a\s*i\s*l\b/gi, 'Email');
+
+      // メールやURLの @ . / - 前後のスペースを除去
+      if (s.includes('@') || /http|www|co\.jp|\.com|\.jp|\.net|\.org/i.test(s)) {
+        s = s.replace(/\s*@\s*/g, '@')
+             .replace(/\s*\.\s*/g, '.')
+             .replace(/\s*\/\s*/g, '/');
+      }
+
+      // 退避した区切りタブを半角スペース1つに戻す
+      return s.replace(/\t+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    /**
+     * OCR結果テキストを日本の名刺ルールに基づいて各項目へ自動抽出する（スペース崩れ耐性強化版）
      */
     function parseJapaneseBusinessCardText(rawText) {
       const result = {
@@ -1139,17 +1067,23 @@ function jsonOut(data) {
 
       const rawLines = String(rawText || '')
         .split(/\r?\n/)
-        .map((line) => line.replace(/[|｜¦]/g, ' ').replace(/\s+/g, ' ').trim())
-        .filter((line) => line.length >= 2);
+        .map(cleanOcrLineSpacing)
+        .filter((line) => {
+          if (line.length < 2) return false;
+          // 記号や1文字ゴミだけのノイズ行を除外
+          const meaningful = line.replace(/[^一-龠々ぁ-んァ-ヶーA-Za-z0-9]/g, '');
+          return meaningful.length >= 2;
+        });
 
       result.lines = rawLines;
-
       const usedLineIndices = new Set();
 
-      // 1. メールアドレス検出
+      // 1. メールアドレス検出（文字間にスペースが残っていても復元して抽出）
       for (let i = 0; i < rawLines.length; i++) {
-        const norm = normalizeFullWidthAscii(rawLines[i]).replace(/\s*@\s*/g, '@');
-        const mailMatch = norm.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+        const compact = normalizeFullWidthAscii(rawLines[i])
+          .replace(/^(E-?mail|Mail|メール)\s*[:：]?\s*/i, '')
+          .replace(/\s+/g, '');
+        const mailMatch = compact.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
         if (mailMatch && !result.email) {
           result.email = mailMatch[0].toLowerCase();
           usedLineIndices.add(i);
@@ -1160,7 +1094,8 @@ function jsonOut(data) {
       for (let i = 0; i < rawLines.length; i++) {
         const norm = normalizeFullWidthAscii(rawLines[i]);
         if (norm.includes('@')) continue;
-        const urlMatch = norm.match(/(https?:\/\/[a-zA-Z0-9./_-]+|www\.[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}[a-zA-Z0-9./_-]*)/i);
+        const compact = norm.replace(/^(URL|Web|HP|ホームページ)\s*[:：]?\s*/i, '').replace(/\s+/g, '');
+        const urlMatch = compact.match(/(https?:\/\/[a-zA-Z0-9./_-]+|www\.[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}[a-zA-Z0-9./_-]*)/i);
         if (urlMatch && !result.website) {
           let url = urlMatch[0];
           if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
@@ -1169,24 +1104,23 @@ function jsonOut(data) {
         }
       }
 
-      // 3. 電話番号検出（FAX行は除外し、携帯・TELを優先）
+      // 3. 電話番号検出（FAX行を除外し、TEL・携帯を柔軟に抽出）
       let mobileCandidate = '';
       let landlineCandidate = '';
       for (let i = 0; i < rawLines.length; i++) {
         const norm = normalizeFullWidthAscii(rawLines[i]);
-        const isFaxOnly = /FAX|ファックス|ﾌｧｯｸｽ/i.test(norm) && !/TEL|電話|携帯|Mobile/i.test(norm);
+        const isFaxOnly = /FAX|ファックス|ﾌｧｯｸｽ/i.test(norm) && !/TEL|電話|携帯|直通|Mobile|Phone/i.test(norm);
         if (isFaxOnly) {
           usedLineIndices.add(i);
           continue;
         }
-        // TELとFAXが1行に並んでいる場合はFAX以降を切り捨てる
         const beforeFax = norm.split(/FAX|ファックス/i)[0];
-        const telMatch = beforeFax.match(/(?:0\d{1,4}[-\s()]?\d{1,4}[-\s()]?\d{3,4}|\+81[-\s]?\d{1,4}[-\s]?\d{1,4}[-\s]?\d{3,4})/);
+        const telMatch = beforeFax.match(/(?:0\d{1,4}[-\s()]+\d{1,4}[-\s()]+\d{3,4}|0\d{9,10}|\+81[-\s]?\d{1,4}[-\s]?\d{1,4}[-\s]?\d{3,4})/);
         if (telMatch) {
-          const cleanedTel = telMatch[0].trim().replace(/\s+/g, '-');
-          const digitsCount = cleanedTel.replace(/\D/g, '').length;
-          if (digitsCount >= 10 && digitsCount <= 12) {
-            if (/^0[789]0/.test(cleanedTel.replace(/\D/g, ''))) {
+          const cleanedTel = telMatch[0].trim().replace(/[()\s]+/g, '-').replace(/-+/g, '-');
+          const digits = cleanedTel.replace(/\D/g, '');
+          if (digits.length >= 10 && digits.length <= 12) {
+            if (/^0[789]0/.test(digits)) {
               if (!mobileCandidate) mobileCandidate = cleanedTel;
             } else if (!landlineCandidate) {
               landlineCandidate = cleanedTel;
@@ -1195,21 +1129,22 @@ function jsonOut(data) {
           }
         }
       }
-      result.phone = landlineCandidate || mobileCandidate;
+      result.phone = mobileCandidate || landlineCandidate;
 
-      // 4. 住所検出（〒郵便番号 または 都道府県名）
+      // 4. 住所検出（〒郵便番号 または 都道府県・市区町村キーワード）
       const prefRegex = /(東京都|北海道|(?:京都|大阪)府|.{2,3}県)/;
+      const cityRegex = /([^\s]{1,5}(?:市|区|郡|町|村).*[0-9０-９一二三四五六七八九十]+[-ー丁目番地号])/;
       for (let i = 0; i < rawLines.length; i++) {
         const norm = normalizeFullWidthAscii(rawLines[i]);
         const hasZip = /〒?\s*\d{3}-\d{4}/.test(norm);
         const hasPref = prefRegex.test(norm);
-        if ((hasZip || hasPref) && !result.address) {
+        const hasCityAddr = cityRegex.test(norm) && !/TEL|FAX|@/i.test(norm);
+        if ((hasZip || hasPref || hasCityAddr) && !result.address) {
           let addr = norm.replace(/^(住所|所在地)\s*[:：]?\s*/, '').trim();
-          // 次の行が番地やビル名っぽければ結合
-          if (i + 1 < rawLines.length) {
+          if (i + 1 < rawLines.length && !usedLineIndices.has(i + 1)) {
             const nextNorm = normalizeFullWidthAscii(rawLines[i + 1]);
-            if (/(ビル|階|[0-9]+-[0-9]+|F$|号室|区|市|町)/.test(nextNorm) &&
-                !/TEL|FAX|@|http|株式会社/i.test(nextNorm)) {
+            if (/(ビル|階|[0-9]+-[0-9]+|F$|号室|タワー|センター|丁目|番地)/.test(nextNorm) &&
+                !/TEL|FAX|@|http|株式会社|有限会社|合同会社/i.test(nextNorm)) {
               addr += ' ' + nextNorm;
               usedLineIndices.add(i + 1);
             }
@@ -1219,12 +1154,12 @@ function jsonOut(data) {
         }
       }
 
-      // 5. 会社名検出
-      const corpRegex = /(株式会社|有限会社|合同会社|合資会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|医療法人|社会福祉法人|学校法人|税理士法人|司法書士法人|行政書士法人|弁護士法人|（株）|\(株\)|Inc\.|Corp\.|Co\.,?\s*Ltd\.|LLC)/i;
+      // 5. 会社名・屋号検出（法人格だけでなく事務所・クリニック・商店・工業なども幅広くカバー）
+      const corpRegex = /(株式会社|有限会社|合同会社|合資会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|医療法人|社会福祉法人|学校法人|税理士法人|司法書士法人|行政書士法人|弁護士法人|宗教法人|協同組合|（株）|\(株\)|（有）|\(有\)|Inc\.|Corp\.|Co\.,?\s*Ltd\.|LLC|事務所|クリニック|医院|病院|薬局|学園|大学|銀行|信用金庫|商事|工業|建設|興業|製作所|デザイン|スタジオ)/i;
       for (let i = 0; i < rawLines.length; i++) {
         if (usedLineIndices.has(i)) continue;
         if (corpRegex.test(rawLines[i]) && !result.company) {
-          result.company = rawLines[i].replace(/\s+/g, ' ').trim();
+          result.company = rawLines[i].trim();
           usedLineIndices.add(i);
         }
       }
@@ -1232,13 +1167,14 @@ function jsonOut(data) {
       // 6. 役職・部署検出
       const roleKeywords = [
         '代表取締役会長', '代表取締役社長', '代表取締役', '取締役副社長', '専務取締役', '常務取締役', '取締役',
-        '執行役員', '代表社員', '理事長', '副理事長', '院長', '副院長', '学長', '校長', '所長', '支店長', '工場長', '店長',
-        '事業部長', '本部長', '部長', '次長', '課長代理', '課長', '係長', '主任', '主査',
-        'シニアマネージャー', 'マネージャー', 'マネジャー', 'チーフ', 'リーダー',
-        'プロデューサー', 'ディレクター', 'エンジニア', 'デザイナー', 'コンサルタント', 'アドバイザー',
+        '執行役員', '代表社員', '代表パートナー', '代表', '理事長', '副理事長', '院長', '副院長', '学長', '校長', '園長', '所長', '支店長', '工場長', '店長', '編集長',
+        '事業部長', '本部長', '統括部長', '部長', '副部長', '次長', '課長代理', '課長', '係長', '主任', '主査', '主事',
+        'シニアマネージャー', 'ゼネラルマネージャー', 'マネージャー', 'マネジャー', 'チーフ', 'リーダー', 'スーパーバイザー',
+        'プロデューサー', 'ディレクター', 'エンジニア', 'デザイナー', 'コンサルタント', 'アドバイザー', 'プランナー', 'コーディネーター',
+        '税理士', '公認会計士', '弁護士', '司法書士', '行政書士', '社会保険労務士', '建築士',
         'CEO', 'COO', 'CTO', 'CFO'
       ];
-      const deptRegex = /(本部|事業部|営業部|開発部|企画部|総務部|人事部|経理部|広報部|システム部|技術部|製造部|推進部|管理部|ソリューション部|部|課|室|グループ|チーム|センター|支店|支社|営業所|事務局|研究所)/;
+      const deptRegex = /(本部|事業部|営業部|開発部|企画部|総務部|人事部|経理部|広報部|情報システム部|システム部|技術部|製造部|推進部|管理部|ソリューション|部|課|室|グループ|チーム|センター|支店|支社|営業所|事務局|研究所|ディビジョン)/;
 
       for (let i = 0; i < rawLines.length; i++) {
         if (usedLineIndices.has(i)) continue;
@@ -1254,7 +1190,6 @@ function jsonOut(data) {
         }
 
         if (matchedRole && !result.role) {
-          // 同じ行に部署＋役職が入っている場合（例：「法人営業部 部長」）
           const rest = line.replace(matchedRole, '').trim();
           if (rest && deptRegex.test(rest) && !result.department) {
             result.department = rest;
@@ -1266,45 +1201,58 @@ function jsonOut(data) {
           continue;
         }
 
-        if (deptRegex.test(line) && !result.department && line.length <= 24) {
+        if (deptRegex.test(line) && !result.department && line.length <= 28) {
           result.department = line;
           usedLineIndices.add(i);
         }
       }
 
-      // 7. ふりがな（ひらがな・カタカナのみの行）検出
+      // 7. ふりがな・ローマ字名（氏名かな推定）検出
       for (let i = 0; i < rawLines.length; i++) {
         if (usedLineIndices.has(i)) continue;
-        const clean = rawLines[i].replace(/\s+/g, ' ').trim();
-        if (/^[ぁ-んァ-ヶー\s]{3,16}$/.test(clean) && !result.nameKana) {
+        const clean = rawLines[i].trim();
+        if (/^[ぁ-んァ-ヶー\s]{3,18}$/.test(clean) && !result.nameKana) {
           result.nameKana = katakanaToHiragana(clean);
           usedLineIndices.add(i);
         }
       }
 
-      // 8. 氏名検出（残った行の中から日本人名らしい2〜8文字の漢字・かな行を選ぶ）
-      const excludeWords = /TEL|FAX|Phone|Mail|URL|Web|Mobile|〒|県|都|府|市|区|町|丁目|番地|[0-9]{2,}/i;
+      // 8. 氏名検出（ノイズが1〜2文字混ざっても人名らしい漢字2〜7文字を抽出）
+      const excludeWords = /TEL|FAX|Phone|Mail|URL|Web|Mobile|〒|東京都|北海道|京都府|大阪府|県|市|区|町|丁目|番地|ビル|株式会社|有限会社|合同会社|[0-9]{2,}/i;
       for (let i = 0; i < rawLines.length; i++) {
         if (usedLineIndices.has(i)) continue;
-        const line = rawLines[i].trim();
-        if (excludeWords.test(line)) continue;
+        const line = rawLines[i].replace(/^[^一-龠々ぁ-んァ-ヶA-Za-z]+|[^一-龠々ぁ-んァ-ヶA-Za-z]+$/g, '').trim();
+        if (!line || excludeWords.test(line)) continue;
 
         const noSpace = line.replace(/\s+/g, '');
-        // 漢字を含む2〜6文字（例：「佐藤 健太」「高橋美咲」など）を最優先
-        if (/^[一-龠々〆ヵヶぁ-んァ-ヶ]{2,7}$/.test(noSpace) && /[一-龠々]/.test(noSpace)) {
+        if (/^[一-龠々〆ヵヶぁ-んァ-ヶ]{2,8}$/.test(noSpace) && /[一-龠々]/.test(noSpace)) {
           result.name = line;
           usedLineIndices.add(i);
           break;
         }
       }
 
-      // まだ氏名が空なら、残りの短い行を候補にする
+      // 氏名がまだ空の場合、残った短い行や英字名（Taro Yamada等）を拾う
       if (!result.name) {
         for (let i = 0; i < rawLines.length; i++) {
           if (usedLineIndices.has(i)) continue;
           const line = rawLines[i].trim();
-          if (!excludeWords.test(line) && line.length >= 2 && line.length <= 16) {
+          if (!excludeWords.test(line) && line.length >= 2 && line.length <= 20) {
             result.name = line;
+            usedLineIndices.add(i);
+            break;
+          }
+        }
+      }
+
+      // 会社名がまだ空で、残りの行に長めの組織名らしい行があれば会社名候補に入れる
+      if (!result.company) {
+        for (let i = 0; i < rawLines.length; i++) {
+          if (usedLineIndices.has(i)) continue;
+          const line = rawLines[i].trim();
+          if (!excludeWords.test(line) && line.length >= 3 && line.length <= 26) {
+            result.company = line;
+            usedLineIndices.add(i);
             break;
           }
         }
@@ -1324,44 +1272,89 @@ function jsonOut(data) {
       const barEl = document.getElementById('scanProgressBar');
 
       scanStatus.classList.remove('hidden');
-      scanStatusText.textContent = 'OCR前処理（コントラスト最適化）を実行中...';
+      scanStatusText.textContent = '照明ムラ除去＆文字くっきり補正を実行中...';
       pctEl.textContent = '5%';
       barEl.style.width = '5%';
 
+      let worker = null;
       try {
         const enhancedCanvas = createOcrEnhancedCanvas(targetCanvas);
 
-        const { data } = await Tesseract.recognize(enhancedCanvas, 'jpn+eng', {
+        worker = await Tesseract.createWorker('jpn+eng', 1, {
           logger: (m) => {
             if (m.status === 'loading tesseract core' || m.status === 'initializing tesseract') {
               scanStatusText.textContent = 'ブラウザ内OCRエンジンを起動中...';
             } else if (m.status === 'loading language traineddata') {
               const p = Math.round((m.progress || 0) * 40);
-              scanStatusText.textContent = '日本語・英語辞書データを読み込み中（初回のみ少し時間がかかります）...';
+              scanStatusText.textContent = '日本語・英語OCR辞書を読み込み中（初回のみ少し時間がかかります）...';
               pctEl.textContent = `${p}%`;
               barEl.style.width = `${p}%`;
             } else if (m.status === 'recognizing text') {
               const p = 40 + Math.round((m.progress || 0) * 60);
-              scanStatusText.textContent = '名刺の文字をブラウザ内で認識中（外部送信なし）...';
+              scanStatusText.textContent = '名刺レイアウト解析で文字を認識中（外部送信なし）...';
               pctEl.textContent = `${p}%`;
               barEl.style.width = `${p}%`;
             }
           }
         });
 
-        const parsed = parseJapaneseBusinessCardText(data?.text || '');
+        // PSM 11 (Sparse text: 名刺のように大小バラバラの位置に散らばった文字を漏れなく拾うモード)
+        await worker.setParameters({
+          tessedit_pageseg_mode: '11',
+          preserve_interword_spaces: '1'
+        });
+
+        let { data } = await worker.recognize(enhancedCanvas);
+        let parsed = parseJapaneseBusinessCardText(data?.text || '');
+
+        // 万一前処理画像でほとんど読めなかった場合は、無加工の元キャンバス＋PSM 6でもう一度リトライ
+        if (parsed.lines.length <= 1) {
+          scanStatusText.textContent = '別モード（元画像カラー解析）で再試行しています...';
+          await worker.setParameters({ tessedit_pageseg_mode: '6' });
+          const retry = await worker.recognize(targetCanvas);
+          const retryParsed = parseJapaneseBusinessCardText(retry?.data?.text || '');
+          if (retryParsed.lines.length > parsed.lines.length) {
+            parsed = retryParsed;
+          }
+        }
+
         applyParsedFieldsToForm(parsed);
         renderOcrHelperChips(parsed.lines);
 
+        // 読み取った生テキストを下部の補助パネルを自動で開いて確認しやすくする
         if (parsed.lines.length > 0) {
-          showToast('ローカルOCRで文字を自動入力しました！必要に応じて確認・修正してください');
+          document.getElementById('ocrRawHelper').open = true;
+          showToast(`ローカルOCR完了！（${parsed.lines.length}行検出）ズレがある項目は下のチップをタップして修正できます`);
         } else {
-          showToast('文字がうまく読み取れませんでした。向きを確認するか「90°回転」→「再OCR」をお試しください');
+          showToast('文字を検出できませんでした。「90°回転」→「再OCR」か、下の「スマホ内蔵スキャン」をお試しください');
         }
       } finally {
+        if (worker) {
+          try { await worker.terminate(); } catch (_) {}
+        }
         isOcrRunning = false;
         scanStatus.classList.add('hidden');
         barEl.style.width = '0%';
+      }
+    }
+
+    function applyParsedFieldsToForm(parsed) {
+      if (parsed.name) document.getElementById('inputName').value = parsed.name;
+      if (parsed.nameKana) document.getElementById('inputNameKana').value = parsed.nameKana;
+      if (parsed.company) document.getElementById('inputCompany').value = parsed.company;
+      if (parsed.department) document.getElementById('inputDepartment').value = parsed.department;
+      if (parsed.role) document.getElementById('inputRole').value = parsed.role;
+      if (parsed.phone) document.getElementById('inputPhone').value = parsed.phone;
+      if (parsed.email) document.getElementById('inputEmail').value = parsed.email;
+      if (parsed.address) document.getElementById('inputAddress').value = parsed.address;
+      if (parsed.website) document.getElementById('inputWebsite').value = parsed.website;
+
+      // もし必須の「氏名」だけ抜けていて読み取り行がある場合は、メモ欄に全文を控えとして残す
+      if (!parsed.name && parsed.lines && parsed.lines.length > 0) {
+        const memoEl = document.getElementById('inputMemo');
+        if (!memoEl.value.trim()) {
+          memoEl.value = '【OCR読み取りテキスト】\n' + parsed.lines.join('\n');
+        }
       }
     }
 
@@ -1400,7 +1393,7 @@ function jsonOut(data) {
 
       try {
         const img = await loadImageFromFile(file);
-        const workingCanvas = createWorkingCanvas(img, 1400);
+        const workingCanvas = createWorkingCanvas(img, 1800);
         backupFullHighCanvas = workingCanvas;
         backupFullDataUrl = compressCanvasForStorage(workingCanvas);
 
@@ -1663,6 +1656,8 @@ function jsonOut(data) {
       document.getElementById('scanStatus').classList.add('hidden');
       document.getElementById('toggleOriginalImgBtn').classList.add('hidden');
       document.getElementById('ocrRawHelper').classList.add('hidden');
+      const pasteBox = document.getElementById('nativeOcrPasteBox');
+      if (pasteBox) pasteBox.value = '';
       activeCropHighCanvas = null;
       backupFullHighCanvas = null;
       backupFullDataUrl = '';
@@ -2001,6 +1996,20 @@ function jsonOut(data) {
           targetEl.value = text;
         }
         showToast('選択した項目にテキストを反映しました');
+      });
+
+      // スマホ内蔵OCR（テキストスキャン・貼り付け）からの一発自動振り分け
+      document.getElementById('applyNativeOcrBtn').addEventListener('click', () => {
+        const text = document.getElementById('nativeOcrPasteBox').value.trim();
+        if (!text) {
+          showToast('先に上の枠をタップして名刺テキストをスキャンまたは貼り付けてください');
+          return;
+        }
+        const parsed = parseJapaneseBusinessCardText(text);
+        applyParsedFieldsToForm(parsed);
+        renderOcrHelperChips(parsed.lines);
+        document.getElementById('ocrRawHelper').open = true;
+        showToast('スキャンしたテキストから各項目へ自動入力しました！');
       });
 
       cardForm.addEventListener('submit', handleFormSubmit);
