@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MyCard Local - 外部送信なし・個人用OCR名刺管理</title>
+  <title>MyCard Private - Googleドライブ標準OCR・個人用名刺管理</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Google Fonts: Inter & Noto Sans JP -->
@@ -12,8 +12,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
-  <!-- Tesseract.js v5 (ブラウザ内完結ローカルOCRエンジン・複数CDNフォールバック対応) -->
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js';"></script>
+  <!-- jsQR (ブラウザ内完結のQRコード自動読み取りライブラリ) -->
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -58,12 +58,12 @@
         </div>
         <div>
           <div class="flex items-center gap-2">
-            <h1 class="text-lg font-bold tracking-tight text-slate-900 leading-none">MyCard Local</h1>
+            <h1 class="text-lg font-bold tracking-tight text-slate-900 leading-none">MyCard Private</h1>
             <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-              外部AI送信ゼロ
+              生成AI不使用・自分のDrive内完結
             </span>
           </div>
-          <p id="syncStatusSub" class="text-[11px] text-slate-500 mt-0.5 hidden sm:block">ブラウザ内OCR・個人用名刺管理</p>
+          <p id="syncStatusSub" class="text-[11px] text-slate-500 mt-0.5 hidden sm:block">Googleドライブ標準OCR ＆ スマホ・PC同期</p>
         </div>
       </div>
 
@@ -74,9 +74,9 @@
           <span class="hidden sm:inline">同期</span>
         </button>
 
-        <button id="openSettingsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors" title="スマホ・PC同期設定">
+        <button id="openSettingsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors" title="同期・OCR設定">
           <i data-lucide="settings" class="w-4 h-4 text-slate-500"></i>
-          <span class="hidden sm:inline">同期設定</span>
+          <span class="hidden sm:inline">同期・OCR設定</span>
         </button>
 
         <button id="exportCsvBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors" title="CSVダウンロード">
@@ -92,15 +92,15 @@
     </div>
   </header>
 
-  <!-- スマホ・PC連携案内バナー（同期URL未設定時のみ表示） -->
+  <!-- 初期セットアップ案内バナー（GAS URL未設定時のみ表示） -->
   <div id="setupBanner" class="hidden bg-slate-900 text-slate-100 border-b border-slate-800">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
       <div class="flex items-start sm:items-center gap-2">
         <i data-lucide="lock" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5 sm:mt-0"></i>
-        <span>APIキー不要で今すぐOCR読み取りが使えます。スマホとパソコンを連携する場合は<strong>「同期設定」</strong>から自分のスプレッドシートURLを登録してください。</span>
+        <span>自分のGoogleドライブ標準OCRとスマホ・PC自動同期を使うには、右上の<strong>「同期・OCR設定」</strong>から自分のGASウェブアプリURLを登録してください（APIキーは不要です）。</span>
       </div>
       <button id="bannerOpenSettingsBtn" type="button" class="self-end sm:self-auto shrink-0 px-3 py-1.5 rounded-lg bg-white text-slate-900 font-semibold hover:bg-slate-100 transition-colors">
-        同期設定を開く
+        同期・OCR設定を開く
       </button>
     </div>
   </div>
@@ -146,7 +146,7 @@
       <div class="flex items-center gap-2 overflow-x-auto pb-1 -mb-1" id="tagFilterContainer"></div>
     </section>
 
-    <!-- 名刺カード一覧 -->
+    <!-- 名刺一覧 -->
     <section id="cardsContainer" aria-live="polite"></section>
 
     <!-- 該当なし表示 -->
@@ -155,7 +155,7 @@
         <i data-lucide="id-card" class="w-7 h-7"></i>
       </div>
       <h2 class="text-base font-bold text-slate-800">表示できる名刺がありません</h2>
-      <p class="text-sm text-slate-500 mt-1">右上の「名刺を追加」からカメラで撮影してOCR登録してみましょう。</p>
+      <p class="text-sm text-slate-500 mt-1">右上の「名刺を追加」から撮影して自動認識・登録してみましょう。</p>
       <div class="mt-5 flex items-center justify-center gap-3">
         <button id="emptyResetBtn" type="button" class="hidden inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 transition-colors">
           <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
@@ -172,7 +172,7 @@
   <!-- フッター -->
   <footer class="border-t border-slate-200 bg-white mt-auto">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-      <p>MyCard Local — 文字認識と切り抜きは端末ブラウザ内で完結し、外部AIサーバーへ送信されません。</p>
+      <p>MyCard Private — 生成AIや外部APIは不使用。自分のGoogleドライブ＆スプレッドシート内だけで安全に処理されます。</p>
       <button id="restoreSampleBtn" type="button" class="text-slate-400 hover:text-slate-600 underline underline-offset-2">サンプル名刺を復元</button>
     </div>
   </footer>
@@ -192,7 +192,7 @@
       </div>
 
       <div class="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1">
-        <!-- 名刺画像データ表示欄 -->
+        <!-- 保存された名刺画像データ表示欄 -->
         <div id="detailImageSection" class="hidden">
           <div class="flex items-center justify-between mb-1.5">
             <span class="text-xs font-semibold text-slate-500 flex items-center gap-1">
@@ -252,7 +252,7 @@
         <div class="flex items-center gap-2">
           <h2 id="formModalTitle" class="text-base sm:text-lg font-bold text-slate-900">名刺を新規登録</h2>
           <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <i data-lucide="shield" class="w-3 h-3"></i>端末内OCR
+            <i data-lucide="shield-check" class="w-3 h-3"></i>自分のDrive標準OCR
           </span>
         </div>
         <button id="closeFormBtn" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
@@ -263,7 +263,7 @@
       <form id="cardForm" class="p-5 sm:p-6 overflow-y-auto space-y-4 flex-1">
         <input type="hidden" id="cardId" />
 
-        <!-- カメラ撮影 ＆ ローカル自動切り抜き・OCRエリア -->
+        <!-- カメラ撮影 ＆ Googleドライブ標準OCR・自動切り抜きエリア -->
         <div class="bg-gradient-to-br from-emerald-50/90 via-teal-50/40 to-slate-50 border border-emerald-200 rounded-2xl p-4 space-y-3">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div class="flex items-start gap-2.5">
@@ -271,8 +271,8 @@
                 <i data-lucide="scan-text" class="w-5 h-5"></i>
               </div>
               <div>
-                <p class="text-sm font-bold text-slate-900">ローカルOCR認識 ＆ 名刺サイズ自動切り抜き</p>
-                <p class="text-xs text-slate-600 mt-0.5">明るい場所で名刺と背景の色が分かれる机の上で真上から撮ると高精度に認識します。</p>
+                <p class="text-sm font-bold text-slate-900">Googleドライブ標準OCR ＆ 名刺サイズ自動切り抜き</p>
+                <p class="text-xs text-slate-600 mt-0.5">自分のGoogleドライブ内だけで文字を自動認識・各欄へ自動入力し、一時ファイルは即時削除します。</p>
               </div>
             </div>
 
@@ -290,30 +290,22 @@
             </div>
           </div>
 
-          <!-- OCR進捗バー表示 -->
-          <div id="scanStatus" class="hidden pt-3 border-t border-emerald-200/70 space-y-1.5">
-            <div class="flex items-center justify-between text-xs font-semibold text-brand-700">
-              <span class="flex items-center gap-2">
-                <span class="inline-block w-3.5 h-3.5 border-2 border-brand-600 border-t-transparent rounded-full animate-spin shrink-0"></span>
-                <span id="scanStatusText">ブラウザ内で文字を解析しています...</span>
-              </span>
-              <span id="scanProgressPct" class="text-[11px] font-bold">0%</span>
-            </div>
-            <div class="w-full h-1.5 bg-emerald-100 rounded-full overflow-hidden">
-              <div id="scanProgressBar" class="h-full bg-brand-600 transition-all duration-200" style="width: 0%"></div>
-            </div>
+          <!-- 認識ステータス表示 -->
+          <div id="scanStatus" class="hidden pt-3 border-t border-emerald-200/70 flex items-center gap-2.5 text-xs font-semibold text-brand-700">
+            <span class="inline-block w-4 h-4 border-2 border-brand-600 border-t-transparent rounded-full animate-spin shrink-0"></span>
+            <span id="scanStatusText">自分のGoogleドライブ標準OCRで文字を認識中...</span>
           </div>
 
-          <!-- エラー詳細表示ボックス（問題発生時に原因を表示） -->
+          <!-- エラー案内ボックス -->
           <div id="ocrErrorBox" class="hidden mt-2 bg-red-50 border border-red-200 text-red-800 rounded-xl p-3 text-xs space-y-1.5">
             <div class="font-bold flex items-center gap-1.5">
               <i data-lucide="alert-circle" class="w-4 h-4 text-red-600 shrink-0"></i>
-              <span id="ocrErrorTitle">読み込みエラーが発生しました</span>
+              <span id="ocrErrorTitle">OCRエラーが発生しました</span>
             </div>
             <p id="ocrErrorDetail" class="text-[11px] text-red-700 leading-relaxed break-all"></p>
           </div>
 
-          <!-- 切り抜きされた名刺画像のプレビュー＆微調整欄 -->
+          <!-- 切り抜き名刺画像プレビュー＆微調整ボタン -->
           <div id="croppedPreviewWrap" class="hidden pt-3 border-t border-emerald-200/70 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
@@ -328,10 +320,10 @@
                 <button id="rotateImgBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors" title="90度回転">
                   <i data-lucide="rotate-cw" class="w-3 h-3"></i>90°回転
                 </button>
-                <button id="rerunOcrBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-brand-700 bg-white border border-brand-300 rounded-lg hover:bg-brand-50 transition-colors" title="今の向きで文字を再認識">
+                <button id="rerunOcrBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-brand-700 bg-white border border-brand-300 rounded-lg hover:bg-brand-50 transition-colors" title="今の向きで再OCRを実行">
                   <i data-lucide="refresh-cw" class="w-3 h-3"></i>再OCR
                 </button>
-                <button id="removeImgBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-red-600 bg-white border border-red-200 rounded-lg hover:bg-red-50 transition-colors" title="画像をクリア">
+                <button id="removeImgBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-red-600 bg-white border border-red-200 rounded-lg hover:bg-red-50 transition-colors" title="画像を削除">
                   <i data-lucide="x" class="w-3 h-3"></i>削除
                 </button>
               </div>
@@ -341,20 +333,21 @@
             </div>
           </div>
 
-          <!-- 読み取った生テキストからワンタップで項目に流し込める補助パネル -->
+          <!-- 読み取った生テキストからワンタップで各欄へ流し込める補助パネル -->
           <details id="ocrRawHelper" class="hidden bg-white/90 border border-emerald-200 rounded-xl p-3 text-xs">
             <summary class="font-semibold text-slate-700 cursor-pointer select-none flex items-center justify-between">
               <span class="flex items-center gap-1.5">
                 <i data-lucide="mouse-pointer-click" class="w-3.5 h-3.5 text-brand-600"></i>
-                読み取りテキスト一覧（タップで項目へコピー・修正補助）
+                認識されたテキスト行一覧（タップで好きな欄へ反映）
               </span>
-              <span class="text-[11px] font-normal text-brand-700 underline">開く</span>
+              <span class="text-[11px] font-normal text-brand-700 underline">開閉</span>
             </summary>
             <div class="mt-2.5 space-y-2">
               <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
-                <span>流し込み先：</span>
+                <span>反映先：</span>
                 <select id="chipTargetSelect" class="px-2 py-1 border border-slate-300 rounded-lg bg-slate-50 text-xs font-medium text-slate-800">
                   <option value="inputName">氏名</option>
+                  <option value="inputNameKana">ふりがな（氏名）</option>
                   <option value="inputCompany">会社名</option>
                   <option value="inputDepartment">部署</option>
                   <option value="inputRole">役職</option>
@@ -363,32 +356,9 @@
                   <option value="inputAddress">住所</option>
                   <option value="inputMemo">メモ（追記）</option>
                 </select>
-                <span class="text-slate-400">を選んで下の行をタップ</span>
+                <span class="text-slate-400">を選んで下の文字チップをタップ</span>
               </div>
               <div id="ocrLinesChips" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pt-1"></div>
-            </div>
-          </details>
-
-          <!-- スマホ標準の内蔵OCR（iPhoneテキストスキャン / Googleレンズ）連携による超高精度・一括自動入力 -->
-          <details class="bg-white/95 border border-emerald-300 rounded-xl p-3 text-xs shadow-sm">
-            <summary class="font-bold text-emerald-900 cursor-pointer select-none flex items-center justify-between">
-              <span class="flex items-center gap-1.5">
-                <i data-lucide="sparkles" class="w-4 h-4 text-emerald-600"></i>
-                読み取りが弱い時：スマホ内蔵スキャンで一発自動入力（超高精度・外部送信なし）
-              </span>
-              <span class="text-[11px] font-semibold text-brand-700 underline shrink-0 ml-2">開く</span>
-            </summary>
-            <div class="mt-2.5 space-y-2 text-slate-600 leading-relaxed">
-              <p class="text-[11px]">
-                iPhone（入力欄をタップ ＞ <strong>「テキストをスキャン」</strong>）やAndroid標準カメラの文字コピーを使うと、<strong>外部通信ゼロのままAI並みの精度</strong>で一瞬で読み取れます。下の枠にスキャン（または貼り付け）すると自動で各項目へ振り分けます。
-              </p>
-              <textarea id="nativeOcrPasteBox" rows="3" placeholder="ここをタップしてスマホの「テキストをスキャン」で名刺を映すか、コピーした名刺文字を貼り付けてください..." class="w-full px-3 py-2 text-xs border border-emerald-300 rounded-lg bg-emerald-50/30 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/30"></textarea>
-              <div class="flex justify-end">
-                <button id="applyNativeOcrBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-lg shadow-sm transition-colors">
-                  <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
-                  <span>このテキストから全項目へ自動入力</span>
-                </button>
-              </div>
             </div>
           </details>
         </div>
@@ -423,7 +393,7 @@
 
         <div>
           <label for="inputCompany" class="block text-xs font-semibold text-slate-700 mb-1">会社名・屋号</label>
-          <input id="inputCompany" type="text" placeholder="例: 株式会社ミライデザイン" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+          <input id="inputCompany" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" type="text" placeholder="例: 株式会社ミライデザイン" />
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -491,13 +461,13 @@
     </div>
   </div>
 
-  <!-- スマホ＆PC同期設定モーダル（APIキー不要） -->
+  <!-- 同期・Googleドライブ標準OCR設定モーダル -->
   <div id="settingsModal" class="fixed inset-0 z-[60] hidden items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
     <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
       <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
         <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
           <i data-lucide="cloud" class="w-4 h-4 text-brand-600"></i>
-          スマホ・PC連携設定（外部AI送信なし）
+          Googleドライブ標準OCR ＆ スマホ・PC同期設定
         </h2>
         <button id="closeSettingsBtn" type="button" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100">
           <i data-lucide="x" class="w-5 h-5"></i>
@@ -508,50 +478,42 @@
         <div class="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3.5 text-xs text-emerald-950 leading-relaxed flex items-start gap-2.5">
           <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"></i>
           <div>
-            <strong>APIキーは不要です。</strong><br />
-            OCR（文字認識）と名刺サイズの切り抜きはすべてブラウザ内で動作するため、外部のAIサービスへ画像や個人情報が送信されることはありません。
+            <strong>外部AI・APIキーは一切不要です。</strong><br />
+            下の欄に自分のGoogleスプレッドシート（GAS）のウェブアプリURLを1つ登録するだけで、<strong>①高精度なGoogleドライブ標準OCR自動認識</strong> と <strong>②スマホ・PC間の自動同期</strong> の両方が動きます。
           </div>
         </div>
 
-        <!-- Googleスプレッドシート連携URL -->
         <div class="space-y-3">
           <div>
             <label for="inputGasUrl" class="block text-sm font-bold text-slate-800 mb-1">
-              Googleスプレッドシート連携URL（スマホ・PC同期用）
+              自分のGASウェブアプリURL（OCR ＆ 同期共通）
             </label>
             <input id="inputGasUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
-            <p class="text-[11px] text-slate-500 mt-1">
-              スマホとパソコンの両方に自分のスプレッドシートURLを入れると、文字と軽量化された名刺画像が自動で同期されます（※未入力のままでも端末内だけで利用可能です）。
-            </p>
           </div>
 
-          <!-- スプレッドシート連携用GASコードのワンクリックコピー -->
-          <details class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs" open>
-            <summary class="font-bold text-slate-800 cursor-pointer select-none flex items-center justify-between">
-              <span class="flex items-center gap-1.5">
-                <i data-lucide="file-code-2" class="w-4 h-4 text-brand-600"></i>
-                スプレッドシート連携URLの作り方・GASコードコピー
-              </span>
-              <span class="text-[11px] font-normal text-brand-700 underline">開閉</span>
-            </summary>
-            <div class="mt-3 space-y-2.5 text-slate-700 leading-relaxed">
-              <ol class="list-decimal list-inside space-y-1">
-                <li>自分のGoogleドライブで<strong>新しいGoogleスプレッドシート</strong>を作成します。</li>
-                <li>上部メニュー<strong>「拡張機能」＞「Apps Script」</strong>を開きます。</li>
-                <li>最初からある文字をすべて消し、下のボタンでコピーしたコードを貼り付けて保存（<code>Ctrl + S</code>）します。</li>
-                <li>右上<strong>「デプロイ」＞「新しいデプロイ」</strong>＞種類<strong>「ウェブアプリ」</strong>＞アクセスできるユーザーを<strong>「全員」</strong>にしてデプロイし、発行されたURLを上の欄に貼り付けます。</li>
-              </ol>
-              <button id="copyGasCodeBtn" type="button" class="w-full mt-2 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-xl shadow-sm transition-colors">
-                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
-                <span>スプレッドシート連携用GASコードをコピーする</span>
-              </button>
-            </div>
-          </details>
+          <!-- OCR接続テストボタン＆結果表示 -->
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+            <button id="testOcrConnBtn" type="button" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-brand-700 bg-brand-50 border border-brand-200 rounded-xl hover:bg-brand-100 transition-colors">
+              <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i>
+              <span>OCR接続テスト（Drive API確認）</span>
+            </button>
+            <span id="testOcrResultText" class="text-xs font-medium text-slate-500"></span>
+          </div>
+
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-700 space-y-1.5 leading-relaxed">
+            <p class="font-bold text-slate-900">GAS側の設定手順（初回1回のみ）：</p>
+            <ol class="list-decimal list-inside space-y-1">
+              <li>Googleスプレッドシートの<strong>「拡張機能 ＞ Apps Script」</strong>を開きます。</li>
+              <li>左メニュー<strong>「サービス」横の「＋」</strong>を押し、<strong>「Drive API」</strong>を選んで<strong>「追加」</strong>します。</li>
+              <li>別ファイルでお渡しした<strong>「② Apps Script用コード (コード.gs)」</strong>を貼り付けて保存します。</li>
+              <li>右上<strong>「デプロイ ＞ 新しいデプロイ」</strong>（種類：ウェブアプリ／アクセスできるユーザー：全員）を実行し、発行されたURLを上に貼ります。</li>
+            </ol>
+          </div>
         </div>
       </div>
 
       <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
-        <button id="clearSettingsBtn" type="button" class="px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 rounded-xl transition-colors">連携URLをクリア</button>
+        <button id="clearSettingsBtn" type="button" class="px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 rounded-xl transition-colors">URLをクリア</button>
         <div class="flex items-center gap-2">
           <button id="cancelSettingsBtn" type="button" class="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50">キャンセル</button>
           <button id="saveSettingsBtn" type="button" class="px-5 py-2 text-sm font-semibold text-white bg-brand-600 rounded-xl hover:bg-brand-700 shadow-sm">保存して適用</button>
@@ -570,10 +532,10 @@
 
   <script>
     // =========================================================================
-    // 定数・初期データ・状態変数の定義
+    // 定数・ストレージ管理
     // =========================================================================
-    const STORAGE_KEY = 'mycard_local_ocr_cards_v1';
-    const GAS_URL_STORAGE_KEY = 'mycard_local_gas_sync_url';
+    const STORAGE_KEY = 'mycard_private_drive_cards_v1';
+    const GAS_URL_STORAGE_KEY = 'mycard_private_gas_url';
     const MAX_IMAGE_DATA_LENGTH = 43000;
 
     const TAGS = ['すべて', '仕事・取引先', '交流会・知人', 'ショップ・施設', 'その他'];
@@ -584,78 +546,6 @@
       'その他': 'bg-slate-100 text-slate-600 border-slate-200'
     };
 
-    // スプレッドシート連携用GASコード（ワンクリックコピー用）
-    const GAS_SCRIPT_TEMPLATE = [
-      '/**',
-      ' * MyCard Local - スプレッドシート連携スクリプト (GAS)',
-      ' */',
-      "const SHEET_NAME = 'MyCards';",
-      'const HEADERS = [',
-      "  'id', 'name', 'nameKana', 'company', 'companyKana',",
-      "  'department', 'role', 'phone', 'email', 'address',",
-      "  'website', 'tag', 'memo', 'imageData', 'updatedAt'",
-      '];',
-      '',
-      'function getOrCreateSheet() {',
-      '  const ss = SpreadsheetApp.getActiveSpreadsheet();',
-      '  let sheet = ss.getSheetByName(SHEET_NAME);',
-      '  if (!sheet) {',
-      '    sheet = ss.insertSheet(SHEET_NAME);',
-      '    sheet.appendRow(HEADERS);',
-      "    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold').setBackground('#ecfdf5');",
-      '    sheet.setFrozenRows(1);',
-      '  } else {',
-      '    const currentHeaders = sheet.getRange(1, 1, 1, HEADERS.length).getValues()[0];',
-      "    if (currentHeaders.indexOf('imageData') === -1) {",
-      '      sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);',
-      '    }',
-      '  }',
-      '  return sheet;',
-      '}',
-      '',
-      'function doGet() {',
-      '  try {',
-      '    const sheet = getOrCreateSheet();',
-      '    const lastRow = sheet.getLastRow();',
-      "    if (lastRow <= 1) return jsonOut({ status: 'ok', cards: [] });",
-      '    const values = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();',
-      "    const cards = values.filter(r => r[0] !== '').map(r => {",
-      '      const obj = {};',
-      "      HEADERS.forEach((k, i) => { obj[k] = k === 'updatedAt' ? (Number(r[i]) || 0) : String(r[i] ?? ''); });",
-      '      return obj;',
-      '    });',
-      "    return jsonOut({ status: 'ok', cards });",
-      '  } catch (err) {',
-      "    return jsonOut({ status: 'error', message: err.message });",
-      '  }',
-      '}',
-      '',
-      'function doPost(e) {',
-      '  try {',
-      "    const body = JSON.parse(e.postData.contents || '{}');",
-      '    const cards = Array.isArray(body.cards) ? body.cards : [];',
-      '    const sheet = getOrCreateSheet();',
-      '    const lastRow = sheet.getLastRow();',
-      '    if (lastRow > 1) sheet.getRange(2, 1, lastRow - 1, HEADERS.length).clearContent();',
-      '    if (cards.length > 0) {',
-      '      const rows = cards.map(c => HEADERS.map(k => {',
-      "        if (k === 'updatedAt') return Number(c[k]) || Date.now();",
-      "        const val = String(c[k] ?? '');",
-      "        return val.length > 49000 ? '' : val;",
-      '      }));',
-      '      sheet.getRange(2, 1, rows.length, HEADERS.length).setValues(rows);',
-      '    }',
-      "    return jsonOut({ status: 'ok', count: cards.length });",
-      '  } catch (err) {',
-      "    return jsonOut({ status: 'error', message: err.message });",
-      '  }',
-      '}',
-      '',
-      'function jsonOut(data) {',
-      '  return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);',
-      '}'
-    ].join('\n');
-
     function createSampleCardSvgUrl(company, name, role, sub) {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="455" height="275" viewBox="0 0 455 275">
         <rect width="455" height="275" rx="12" fill="#ffffff"/>
@@ -665,14 +555,14 @@
         <text x="26" y="152" font-family="sans-serif" font-size="28" font-weight="bold" fill="#0f172a">${name}</text>
         <line x1="26" y1="188" x2="429" y2="188" stroke="#e2e8f0" stroke-width="1.5"/>
         <text x="26" y="218" font-family="sans-serif" font-size="12" fill="#475569">${sub}</text>
-        <text x="26" y="242" font-family="sans-serif" font-size="11" fill="#94a3b8">LOCAL OCR SAMPLE CARD</text>
+        <text x="26" y="242" font-family="sans-serif" font-size="11" fill="#94a3b8">GOOGLE DRIVE OCR SAMPLE</text>
       </svg>`;
       return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
     }
 
     const SAMPLE_CARDS = [
       {
-        id: 'sample-local-1',
+        id: 'sample-drive-1',
         name: '山田 太郎',
         nameKana: 'やまだ たろう',
         company: '株式会社ミライデザイン',
@@ -684,7 +574,7 @@
         address: '〒100-0005 東京都千代田区丸の内1-1-1',
         website: 'https://mirai-design.example.jp',
         tag: '仕事・取引先',
-        memo: 'サンプル名刺です。右上の「名刺を追加」から名刺画像を読み込むと、外部送信なしで自動切り抜き＆ローカルOCR認識を行います。',
+        memo: 'サンプル名刺です。「同期・OCR設定」に自分のGAS URLを登録して撮影すると、Googleドライブ標準OCRで全項目を自動認識・自動入力します。',
         imageData: createSampleCardSvgUrl('株式会社ミライデザイン', '山田 太郎', '企画開発部 マネージャー', 'TEL: 03-1234-5678 / yamada@mirai-design.example.jp'),
         updatedAt: Date.now() - 3600 * 1000
       }
@@ -705,7 +595,20 @@
     let backupFullHighCanvas = null;
     let usingFullImage = false;
 
-    // DOM要素の参照
+    const memoryStorageFallback = {};
+    function safeStorageGet(key) {
+      try { return localStorage.getItem(key); } catch (_) { return memoryStorageFallback[key] || null; }
+    }
+    function safeStorageSet(key, val) {
+      memoryStorageFallback[key] = String(val);
+      try { localStorage.setItem(key, String(val)); return true; } catch (_) { return false; }
+    }
+    function safeStorageRemove(key) {
+      delete memoryStorageFallback[key];
+      try { localStorage.removeItem(key); } catch (_) {}
+    }
+
+    // DOM参照
     const searchInput = document.getElementById('searchInput');
     const clearSearchBtn = document.getElementById('clearSearchBtn');
     const sortSelect = document.getElementById('sortSelect');
@@ -723,38 +626,8 @@
     const cardForm = document.getElementById('cardForm');
 
     // =========================================================================
-    // 初期化・ローカル保存・スプレッドシート同期（ストレージ制限環境にも安全対応）
+    // 初期化・スプレッドシート同期
     // =========================================================================
-    const memoryStorageFallback = {};
-
-    function safeStorageGet(key) {
-      try {
-        return localStorage.getItem(key);
-      } catch (_) {
-        return Object.prototype.hasOwnProperty.call(memoryStorageFallback, key)
-          ? memoryStorageFallback[key]
-          : null;
-      }
-    }
-
-    function safeStorageSet(key, value) {
-      memoryStorageFallback[key] = String(value);
-      try {
-        localStorage.setItem(key, String(value));
-        return true;
-      } catch (e) {
-        console.warn('localStorage write fallback:', e);
-        return false;
-      }
-    }
-
-    function safeStorageRemove(key) {
-      delete memoryStorageFallback[key];
-      try {
-        localStorage.removeItem(key);
-      } catch (_) {}
-    }
-
     function init() {
       loadCards();
       renderTagFilters();
@@ -776,7 +649,9 @@
       document.getElementById('setupBanner').classList.toggle('hidden', hasGas);
       const sub = document.getElementById('syncStatusSub');
       if (sub) {
-        sub.textContent = hasGas ? 'ブラウザ内OCR・スマホ＆PC同期オン' : 'ブラウザ内OCR（端末のみ保存）';
+        sub.textContent = hasGas
+          ? 'Googleドライブ標準OCR ＆ スマホ・PC同期オン'
+          : 'GAS連携URL未設定（設定から登録してください）';
       }
     }
 
@@ -798,10 +673,7 @@
     }
 
     function saveCardsLocalOnly() {
-      const ok = safeStorageSet(STORAGE_KEY, JSON.stringify(cards));
-      if (!ok) {
-        showToast('ブラウザの保存制限により一時メモリに保持しました');
-      }
+      safeStorageSet(STORAGE_KEY, JSON.stringify(cards));
     }
 
     function saveCards() {
@@ -826,13 +698,13 @@
           saveCardsLocalOnly();
           renderTagFilters();
           renderCards();
-          if (showMessage) showToast('スプレッドシートから最新データを同期しました');
+          if (showMessage) showToast('スプレッドシートから最新の名刺データを同期しました');
         } else {
           throw new Error(data?.message || 'データ形式エラー');
         }
       } catch (err) {
         console.error('Sync GET error:', err);
-        if (showMessage) showToast('同期に失敗しました（連携URLを確認してください）');
+        if (showMessage) showToast('同期エラー：連携URLが正しいか確認してください');
       } finally {
         if (syncIcon) syncIcon.classList.remove('animate-spin');
       }
@@ -848,7 +720,7 @@
         const res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ cards })
+          body: JSON.stringify({ action: 'sync', cards })
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
       } catch (err) {
@@ -860,30 +732,8 @@
     }
 
     // =========================================================================
-    // ブラウザ完結・名刺サイズの自動検出＆切り抜きアルゴリズム（HEIC・各種環境対応）
+    // 画像読み込み・名刺サイズ自動切り抜き・軽量JPEG保存
     // =========================================================================
-    function loadExternalScriptWithFallback(urls) {
-      return new Promise((resolve, reject) => {
-        let index = 0;
-        const tryNext = () => {
-          if (index >= urls.length) {
-            reject(new Error('必要なライブラリの読み込みに失敗しました（ネットワーク制限を確認してください）'));
-            return;
-          }
-          const script = document.createElement('script');
-          script.src = urls[index++];
-          script.async = true;
-          script.onload = () => resolve();
-          script.onerror = () => {
-            script.remove();
-            tryNext();
-          };
-          document.head.appendChild(script);
-        };
-        tryNext();
-      });
-    }
-
     function fileToDataUrl(blobOrFile) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -897,550 +747,13 @@
       return new Promise((resolve, reject) => {
         const img = new Image();
         const timer = setTimeout(() => reject(new Error('画像デコードがタイムアウトしました')), 12000);
-        img.onload = () => {
-          clearTimeout(timer);
-          resolve(img);
-        };
-        img.onerror = () => {
-          clearTimeout(timer);
-          reject(new Error('画像をデコードできませんでした'));
-        };
+        img.onload = () => { clearTimeout(timer); resolve(img); };
+        img.onerror = () => { clearTimeout(timer); reject(new Error('画像をデコードできませんでした')); };
         img.src = dataUrl;
       });
     }
 
-    function loadImageViaObjectUrl(blobOrFile) {
-      return new Promise((resolve, reject) => {
-        const url = URL.createObjectURL(blobOrFile);
-        const img = new Image();
-        const timer = setTimeout(() => {
-          URL.revokeObjectURL(url);
-          reject(new Error('画像の読み込みがタイムアウトしました'));
-        }, 12000);
-        img.onload = () => {
-          clearTimeout(timer);
-          URL.revokeObjectURL(url);
-          resolve(img);
-        };
-        img.onerror = () => {
-          clearTimeout(timer);
-          URL.revokeObjectURL(url);
-          reject(new Error('ObjectURLから画像を読み込めませんでした'));
-        };
-        img.src = url;
-      });
-    }
-
-    /**
-     * OCR精度を高めるための前処理キャンバス
-     * （文字のかすれ・潰れを防ぐソフト背景フラット化 ＋ 輪郭シャープ化 ＋ 外周白パディング追加）
-     */
-    function createOcrEnhancedCanvas(sourceCanvas, highContrastMode = false) {
-      const targetMax = 2000;
-      let w = sourceCanvas.width;
-      let h = sourceCanvas.height;
-      // 小さい文字（住所やメールアドレス）が潰れないよう十分な解像度に引き上げる
-      if (Math.max(w, h) < 1500) {
-        const scale = 1600 / Math.max(w, h);
-        w = Math.round(w * scale);
-        h = Math.round(h * scale);
-      } else if (Math.max(w, h) > targetMax) {
-        const scale = targetMax / Math.max(w, h);
-        w = Math.round(w * scale);
-        h = Math.round(h * scale);
-      }
-
-      const work = document.createElement('canvas');
-      work.width = w;
-      work.height = h;
-      const wCtx = work.getContext('2d');
-      wCtx.fillStyle = '#ffffff';
-      wCtx.fillRect(0, 0, w, h);
-      wCtx.drawImage(sourceCanvas, 0, 0, w, h);
-
-      const imgData = wCtx.getImageData(0, 0, w, h);
-      const d = imgData.data;
-      const pixelCount = w * h;
-      const gray = new Uint8Array(pixelCount);
-
-      let totalLum = 0;
-      for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-        const lum = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
-        gray[p] = lum;
-        totalLum += lum;
-      }
-
-      // 濃い背景に白抜き文字の名刺だった場合は白黒反転させて黒文字化する
-      const avgLum = totalLum / Math.max(1, pixelCount);
-      if (avgLum < 100) {
-        for (let p = 0; p < pixelCount; p++) {
-          gray[p] = 255 - gray[p];
-        }
-      }
-
-      // 積分画像（Integral Image）で照明ムラ・スマホの影を推定し、文字のアンチエイリアス階調を残したまま背景を白く均一化する
-      const stride = w + 1;
-      const integral = new Uint32Array((w + 1) * (h + 1));
-      for (let y = 0; y < h; y++) {
-        let rowSum = 0;
-        const srcOff = y * w;
-        const prevOff = y * stride;
-        const currOff = (y + 1) * stride;
-        for (let x = 0; x < w; x++) {
-          rowSum += gray[srcOff + x];
-          integral[currOff + x + 1] = integral[prevOff + x + 1] + rowSum;
-        }
-      }
-
-      const normGray = new Uint8Array(pixelCount);
-      const radius = Math.max(24, Math.round(Math.min(w, h) / 18));
-      for (let y = 0; y < h; y++) {
-        const y0 = Math.max(0, y - radius);
-        const y1 = Math.min(h, y + radius + 1);
-        for (let x = 0; x < w; x++) {
-          const x0 = Math.max(0, x - radius);
-          const x1 = Math.min(w, x + radius + 1);
-          const area = (x1 - x0) * (y1 - y0);
-          const sum =
-            integral[y1 * stride + x1] -
-            integral[y0 * stride + x1] -
-            integral[y1 * stride + x0] +
-            integral[y0 * stride + x0];
-          const localBg = Math.max(40, sum / area);
-          const g = gray[y * w + x];
-
-          // ソフト除算正規化：細い明朝体や「@」「.」を消さずに影だけを飛ばす
-          let norm = Math.min(255, Math.round((g / localBg) * 250));
-          if (norm > 236) {
-            norm = 255;
-          } else if (highContrastMode) {
-            norm = Math.max(0, Math.min(255, Math.round(((norm - 236) * 1.45) + 236)));
-          } else {
-            norm = Math.max(0, Math.min(255, Math.round(((norm - 236) * 1.22) + 236)));
-          }
-          normGray[y * w + x] = norm;
-        }
-      }
-
-      // 軽いシャープネスフィルタ（3x3アンシャープ）で文字輪郭をくっきりさせる
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          const p = y * w + x;
-          let v = normGray[p];
-          if (y > 0 && y < h - 1 && x > 0 && x < w - 1) {
-            const blur = (
-              normGray[p - w] + normGray[p - 1] + normGray[p] * 4 + normGray[p + 1] + normGray[p + w]
-            ) >> 3;
-            v = Math.max(0, Math.min(255, normGray[p] + ((normGray[p] - blur) >> 1)));
-          }
-          const idx = p * 4;
-          d[idx] = v;
-          d[idx + 1] = v;
-          d[idx + 2] = v;
-        }
-      }
-      wCtx.putImageData(imgData, 0, 0);
-
-      // Tesseractは画像の端に接した文字を読み落としやすいため、周囲に白余白（32px）を追加する
-      const pad = 32;
-      const padded = document.createElement('canvas');
-      padded.width = w + pad * 2;
-      padded.height = h + pad * 2;
-      const pCtx = padded.getContext('2d');
-      pCtx.fillStyle = '#ffffff';
-      pCtx.fillRect(0, 0, padded.width, padded.height);
-      pCtx.drawImage(work, pad, pad);
-      return padded;
-    }
-
-    // =========================================================================
-    // ローカルOCR実行（Tesseract.js）＆ 名刺テキスト自動振り分けパーサー
-    // =========================================================================
-    function katakanaToHiragana(str) {
-      return String(str || '').replace(/[\u30a1-\u30f6]/g, (ch) =>
-        String.fromCharCode(ch.charCodeAt(0) - 0x60)
-      );
-    }
-
-    function normalizeFullWidthAscii(str) {
-      return String(str || '')
-        .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
-        .replace(/㈱/g, '株式会社')
-        .replace(/㈲/g, '有限会社')
-        .replace(/[（(]\s*株\s*[)）]/g, '株式会社')
-        .replace(/[（(]\s*有\s*[)）]/g, '有限会社')
-        .replace(/[（(]\s*同\s*[)）]/g, '合同会社')
-        .replace(/℡/g, 'TEL ')
-        .replace(/[ー−―‐‑–—]/g, '-')
-        .replace(/[：]/g, ':')
-        .replace(/[＠]/g, '@')
-        .replace(/[．。、，]/g, (m, offset, full) => {
-          const prev = full[offset - 1] || '';
-          const next = full[offset + 1] || '';
-          return /[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next) ? '.' : m;
-        })
-        .replace(/　/g, ' ');
-    }
-
-    /**
-     * Tesseract日本語OCR特有の「1文字ごとの不要な半角スペース（例: 株 式 会 社 → 株式会社）」や誤読記号を補正する
-     */
-    function cleanOcrLineSpacing(rawLine) {
-      let s = String(rawLine || '')
-        .replace(/[|｜¦«»「」『』【】〔〕［］\[\]<>＜＞]/g, ' ')
-        .replace(/[\u200B-\u200D\uFEFF]/g, '');
-
-      s = s.replace(/[Ａ-Ｚａ-ｚ０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
-           .replace(/㈱/g, '株式会社')
-           .replace(/㈲/g, '有限会社')
-           .replace(/[（(]\s*株\s*[)）]/g, '株式会社')
-           .replace(/[（(]\s*有\s*[)）]/g, '有限会社');
-
-      // 2つ以上の連続スペースは「意味のある区切り（部署と役職、姓と名など）」としてタブに一時退避
-      s = s.replace(/ {2,}|　+/g, '\t');
-
-      // 日本語文字同士の間に入った単一半角スペースを繰り返し結合（株 式 会 社 → 株式会社）
-      const jpChar = '[一-龠々〆ヵヶぁ-んァ-ヶー]';
-      const jpSpaceRe = new RegExp(`(${jpChar}) (${jpChar})`, 'g');
-      s = s.replace(jpSpaceRe, '$1$2').replace(jpSpaceRe, '$1$2').replace(jpSpaceRe, '$1$2');
-
-      // 郵便マークの誤読（テ100-0005 / 干100-0005 / T100-0005）を 〒 に補正
-      s = s.replace(/(?:^|\s)[テ干〒T]\s*(\d{3})\s*[-ー−―‐]\s*(\d{4})/g, ' 〒$1-$2');
-      s = s.replace(/〒\s*(\d)/g, '〒$1');
-
-      // 電話番号の括弧やスペース崩れを整形（03(1234)5678 や 0 3 - 1 2 3 4 → 03-1234-5678）
-      s = s.replace(/(\d)\s*[（(]\s*(\d{1,4})\s*[)）]\s*(\d)/g, '$1-$2-$3');
-      s = s.replace(/[（(]\s*(0\d{1,4})\s*[)）]\s*(\d{1,4})/g, '$1-$2');
-      s = s.replace(/(\d)\s+(?=\d)/g, '$1').replace(/(\d)\s+(?=\d)/g, '$1');
-      s = s.replace(/(\d)\s*[-ー−―‐]\s*(\d)/g, '$1-$2').replace(/(\d)\s*[-ー−―‐]\s*(\d)/g, '$1-$2');
-
-      // TEL / FAX / URL / Mail などのラベル文字間スペース・誤読を結合
-      s = s.replace(/\b(?:T\s*E\s*L|T\s*E\s*I|T\s*F\s*L)\b/gi, 'TEL')
-           .replace(/\bF\s*A\s*X\b/gi, 'FAX')
-           .replace(/\bU\s*R\s*L\b/gi, 'URL')
-           .replace(/\bE\s*[-ー]?\s*m\s*a\s*i\s*l\b/gi, 'Email');
-
-      // メールやURLの @ . / - 前後のスペースを除去
-      if (s.includes('@') || s.includes('＠') || /http|www|co\.jp|ne\.jp|or\.jp|\.com|\.jp|\.net|\.org/i.test(s)) {
-        s = s.replace(/＠/g, '@')
-             .replace(/\s*@\s*/g, '@')
-             .replace(/\s*\.\s*/g, '.')
-             .replace(/\s*\/\s*/g, '/');
-      }
-
-      return s.replace(/\t+/g, ' ').replace(/\s+/g, ' ').trim();
-    }
-
-    /**
-     * OCR結果テキスト＋各行のフォントサイズ（bbox高さ）を使って名刺の各項目を高精度に抽出する
-     */
-    function parseJapaneseBusinessCardText(rawText, ocrLinesMeta = []) {
-      const result = {
-        name: '',
-        nameKana: '',
-        company: '',
-        companyKana: '',
-        department: '',
-        role: '',
-        phone: '',
-        email: '',
-        address: '',
-        website: '',
-        lines: []
-      };
-
-      // 行テキストと文字高さ（フォントサイズの目安）をペアにして保持
-      const lineItems = [];
-      if (Array.isArray(ocrLinesMeta) && ocrLinesMeta.length > 0) {
-        for (const item of ocrLinesMeta) {
-          const cleaned = cleanOcrLineSpacing(item.text || '');
-          const meaningful = cleaned.replace(/[^一-龠々ぁ-んァ-ヶーA-Za-z0-9]/g, '');
-          if (cleaned.length >= 2 && meaningful.length >= 2) {
-            const h = item.bbox ? Math.max(1, (item.bbox.y1 || 0) - (item.bbox.y0 || 0)) : 20;
-            const conf = typeof item.confidence === 'number' ? item.confidence : 70;
-            lineItems.push({ text: cleaned, height: h, confidence: conf });
-          }
-        }
-      }
-
-      if (lineItems.length === 0) {
-        String(rawText || '')
-          .split(/\r?\n/)
-          .map(cleanOcrLineSpacing)
-          .forEach((cleaned) => {
-            const meaningful = cleaned.replace(/[^一-龠々ぁ-んァ-ヶーA-Za-z0-9]/g, '');
-            if (cleaned.length >= 2 && meaningful.length >= 2) {
-              lineItems.push({ text: cleaned, height: 20, confidence: 70 });
-            }
-          });
-      }
-
-      const rawLines = lineItems.map((it) => it.text);
-      result.lines = rawLines;
-      const pureContactLines = new Set();
-
-      // 1. メールアドレス検出（同一行にTELやURLがあっても部分抽出する）
-      for (let i = 0; i < rawLines.length; i++) {
-        const norm = normalizeFullWidthAscii(rawLines[i]);
-        const tokens = norm.replace(/[,;／/]/g, ' ').split(/\s+/);
-        for (const tk of tokens) {
-          const cleanedTk = tk.replace(/^(?:E-?mail|Mail|メール)[:：]?/i, '');
-          const mailMatch = cleanedTk.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-          if (mailMatch && !result.email) {
-            result.email = mailMatch[0].toLowerCase();
-          }
-        }
-        const compact = norm.replace(/^(?:E-?mail|Mail|メール)\s*[:：]?\s*/i, '').replace(/\s+/g, '');
-        if (!result.email) {
-          const mailMatch = compact.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-          if (mailMatch) result.email = mailMatch[0].toLowerCase();
-        }
-      }
-
-      // 2. WebサイトURL検出（メールアドレスの@後半と誤認しないよう除外）
-      for (let i = 0; i < rawLines.length; i++) {
-        const norm = normalizeFullWidthAscii(rawLines[i]).replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, ' ');
-        const urlMatch = norm.match(/(https?:\/\/[a-zA-Z0-9./_~-]+|www\.[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}[a-zA-Z0-9./_~-]*)/i);
-        if (urlMatch && !result.website) {
-          let url = urlMatch[0];
-          if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
-          result.website = url;
-        }
-      }
-
-      // 3. 電話番号検出（携帯番号または代表・直通TELを抽出し、FAX専用番号を除外）
-      let mobileCandidate = '';
-      let landlineCandidate = '';
-      for (let i = 0; i < rawLines.length; i++) {
-        const norm = normalizeFullWidthAscii(rawLines[i]);
-        const isFaxOnly = /(?:FAX|ファックス|ﾌｧｯｸｽ)/i.test(norm) && !/(?:TEL|電話|携帯|直通|Mobile|Phone|代表)/i.test(norm);
-        if (isFaxOnly) continue;
-
-        // FAX以降を切り落としてTEL側のみ検査
-        const telZone = norm.split(/(?:FAX|ファックス|F\s*:)/i)[0];
-        // 郵便番号(〒123-4567)を誤って電話番号にしないよう先に除去
-        const withoutZip = telZone.replace(/〒?\s*\d{3}-\d{4}/g, ' ');
-        const telMatches = withoutZip.match(/(?:0\d{1,4}[-\s()]+\d{1,4}[-\s()]+\d{3,4}|0[789]0\d{8}|0\d{9}|\+81[-\s]?\d{1,4}[-\s]?\d{1,4}[-\s]?\d{3,4})/g);
-        if (telMatches) {
-          for (const tm of telMatches) {
-            const cleanedTel = tm.trim().replace(/[()\s]+/g, '-').replace(/-+/g, '-');
-            const digits = cleanedTel.replace(/\D/g, '');
-            if (digits.length >= 10 && digits.length <= 12) {
-              if (/^0[789]0/.test(digits)) {
-                if (!mobileCandidate) mobileCandidate = cleanedTel;
-              } else if (!landlineCandidate) {
-                landlineCandidate = cleanedTel;
-              }
-            }
-          }
-        }
-      }
-      result.phone = mobileCandidate || landlineCandidate;
-
-      // 4. 郵便番号・住所検出（同一行の後半にTEL等がついていても住所部分だけきれいに切り出す）
-      const prefRegex = /(北海道|青森県|岩手県|宮城県|秋田県|山形県|福島県|茨城県|栃木県|群馬県|埼玉県|千葉県|東京都|神奈川県|新潟県|富山県|石川県|福井県|山梨県|長野県|岐阜県|静岡県|愛知県|三重県|滋賀県|京都府|大阪府|兵庫県|奈良県|和歌山県|鳥取県|島根県|岡山県|広島県|山口県|徳島県|香川県|愛媛県|高知県|福岡県|佐賀県|長崎県|熊本県|大分県|宮崎県|鹿児島県|沖縄県)/;
-      const addrParts = [];
-      const addrLineSet = new Set();
-      for (let i = 0; i < rawLines.length; i++) {
-        const norm = normalizeFullWidthAscii(rawLines[i]);
-        const hasZip = /〒\s*\d{3}-\d{4}|\b\d{3}-\d{4}\b/.test(norm);
-        const hasPref = prefRegex.test(norm);
-        const hasCityWard = /(?:市|区|町|村|丁目|番地|\d+-\d+-\d+|ビル|タワー|階|\d+F)/i.test(norm);
-
-        if (hasZip || hasPref || (addrParts.length > 0 && addrLineSet.has(i - 1) && hasCityWard && !/@|http/i.test(norm))) {
-          let cleanedAddr = norm
-            .replace(/\s*(?:TEL|FAX|Phone|Mobile|E-?mail|Mail|URL|HP|電話|携帯)[\s:：0-9+()-].*$/i, '')
-            .trim();
-          if (/^\d{3}-\d{4}/.test(cleanedAddr)) {
-            cleanedAddr = '〒' + cleanedAddr;
-          }
-          if (cleanedAddr.length >= 4) {
-            addrParts.push(cleanedAddr);
-            addrLineSet.add(i);
-          }
-        }
-      }
-      if (addrParts.length > 0) {
-        result.address = addrParts.join(' ');
-      }
-
-      // メール・URL・TEL・FAX・住所のみで構成される連絡先行をマークして氏名・会社名誤認を防ぐ
-      for (let i = 0; i < rawLines.length; i++) {
-        const norm = normalizeFullWidthAscii(rawLines[i]);
-        if (addrLineSet.has(i)) {
-          pureContactLines.add(i);
-          continue;
-        }
-        const stripped = norm
-          .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '')
-          .replace(/https?:\/\/\S+|www\.\S+/gi, '')
-          .replace(/(?:TEL|FAX|Phone|Mobile|E-?mail|Mail|URL|HP|電話|携帯|直通|代表)\s*[:：]?/gi, '')
-          .replace(/[0-9+()-\s/／.,:;]+/g, '')
-          .trim();
-        if (stripped.length <= 1) {
-          pureContactLines.add(i);
-        }
-      }
-
-      const corpKeywords = /(株式会社|有限会社|合同会社|合資会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|医療法人|社会福祉法人|学校法人|税理士法人|弁護士法人|司法書士法人|行政書士法人|監査法人|協同組合|信用金庫|銀行|Inc\.|Corp\.|Co\.,?\s*Ltd\.|LLC)/i;
-      const roleKeywords = /(代表取締役社長|代表取締役|取締役副社長|取締役|執行役員|代表社員|代表理事|理事長|副理事長|学園長|病院長|院長|副院長|工場長|支店長|支社長|営業所長|所長|室長|本部長|事業部長|部長代理|部長|次長|課長代理|課長|係長|主任|店長|グループ長|マネージャー|マネジャー|シニアマネージャー|ゼネラルマネージャー|ディレクター|プロデューサー|リーダー|チーフ|アドバイザー|コンサルタント|シニアエンジニア|エンジニア|デザイナー|プランナー|アーキテクト|パートナー|フェロー|教授|准教授|講師|代表|社長|副社長|専務|常務|CEO|COO|CFO|CTO|CMO)/i;
-      const deptKeywords = /(?:[^\s]{1,12}(?:本部|事業部|営業部|開発部|企画部|総務部|人事部|経理部|広報部|技術部|製造部|管理部|推進部|システム部|デザイン部|マーケティング部|サポート部|センター|グループ|チーム|セクション|支店|支社|営業所|出張所|研究所|事務局|工場|病院|クリニック|[部課室係局]))/;
-
-      const usedForEntity = new Set(pureContactLines);
-
-      // 5. 会社名検出（「株式会社〇〇 営業部」のように同一行に部署が繋がっている場合は自動分割）
-      for (let i = 0; i < rawLines.length; i++) {
-        if (usedForEntity.has(i)) continue;
-        const line = rawLines[i];
-        if (corpKeywords.test(line)) {
-          const parts = line.split(/\s+/);
-          if (parts.length >= 2) {
-            const corpIdx = parts.findIndex((p) => corpKeywords.test(p));
-            const rest = parts.slice(corpIdx + 1).join(' ');
-            if (corpIdx === 0 && rest && deptKeywords.test(rest) && !corpKeywords.test(rest)) {
-              result.company = parts[0];
-              if (!result.department) result.department = rest;
-            } else {
-              result.company = line;
-            }
-          } else {
-            result.company = line;
-          }
-          usedForEntity.add(i);
-          break;
-        }
-      }
-
-      // 6. 役職・部署・および「役職＋氏名（例: 代表取締役 山田 太郎）」の同一行分割検出
-      for (let i = 0; i < rawLines.length; i++) {
-        if (usedForEntity.has(i)) continue;
-        const line = rawLines[i];
-        const hasRole = roleKeywords.test(line);
-        const hasDept = deptKeywords.test(line);
-
-        if (hasRole) {
-          // 例: 「代表取締役社長 山田 太郎」や「営業部長 佐藤健太」のように役職の後ろに氏名が繋がっている場合を分離
-          const roleMatch = line.match(roleKeywords);
-          if (roleMatch) {
-            const roleStr = roleMatch[0];
-            const beforeRole = line.slice(0, roleMatch.index).trim();
-            const afterRole = line.slice(roleMatch.index + roleStr.length).trim();
-
-            if (beforeRole && deptKeywords.test(beforeRole) && !result.department) {
-              result.department = beforeRole;
-            }
-            if (!result.role) {
-              result.role = (!beforeRole || result.department) ? roleStr : `${beforeRole} ${roleStr}`.trim();
-            }
-
-            // 役職の後ろが2〜7文字の日本人名なら氏名として救出する
-            if (afterRole) {
-              const afterCompact = afterRole.replace(/\s+/g, '');
-              if (/^[一-龠々〆ヵヶぁ-んァ-ヶ]{2,7}$/.test(afterCompact) && !deptKeywords.test(afterCompact) && !roleKeywords.test(afterCompact)) {
-                if (!result.name) result.name = afterRole;
-              } else if (deptKeywords.test(afterRole) && !result.department) {
-                result.department = afterRole;
-              }
-            }
-            usedForEntity.add(i);
-            continue;
-          }
-        }
-
-        if (hasDept && !result.department && line.length <= 26) {
-          result.department = line;
-          usedForEntity.add(i);
-        }
-      }
-
-      // 7. ふりがな行（ひらがな・カタカナのみ、またはローマ字表記）検出
-      for (let i = 0; i < rawLines.length; i++) {
-        if (usedForEntity.has(i)) continue;
-        const line = rawLines[i];
-        if (/^[ぁ-んァ-ヶー\s]{3,18}$/.test(line) && !corpKeywords.test(line) && !roleKeywords.test(line)) {
-          result.nameKana = katakanaToHiragana(line.trim());
-          usedForEntity.add(i);
-          break;
-        }
-      }
-
-      // 8. 氏名検出：残った行の中から「文字サイズ（bbox高さ）が大きい日本人名・ローマ字名」を最優先スコアで選ぶ
-      if (!result.name) {
-        const maxLineHeight = Math.max(20, ...lineItems.map((it) => it.height || 20));
-        let bestIdx = -1;
-        let bestScore = -1;
-
-        for (let i = 0; i < lineItems.length; i++) {
-          if (usedForEntity.has(i)) continue;
-          const line = lineItems[i].text;
-          if (/\d{2,}|https?:|www\.|@|〒/.test(line)) continue;
-
-          const compact = line.replace(/\s+/g, '');
-          const isKanjiName = /^[一-龠々〆ヵヶ]{2,6}$/.test(compact);
-          const isMixedJpName = /^[一-龠々〆ヵヶぁ-んァ-ヶ]{2,8}$/.test(compact);
-          const isRomanName = /^[A-Z][a-z]+\s+[A-Z][a-zA-Z-]+$/.test(line) || /^[A-Z]{2,}\s+[A-Z][a-z]+$/.test(line);
-
-          if (!isKanjiName && !isMixedJpName && !isRomanName) continue;
-
-          // フォントサイズ比（0〜45点）＋ 漢字2〜5文字ボーナス（35点）＋ 姓と名の空白区切りボーナス（15点）
-          let score = ((lineItems[i].height || 20) / maxLineHeight) * 45;
-          if (isKanjiName && compact.length >= 2 && compact.length <= 5) score += 35;
-          else if (isMixedJpName) score += 20;
-          else if (isRomanName) score += 18;
-
-          if (/^[一-龠々〆ヵヶ]{1,4}\s+[一-龠々〆ヵヶぁ-んァ-ヶ]{1,4}$/.test(line)) {
-            score += 18;
-          }
-
-          if (score > bestScore) {
-            bestScore = score;
-            bestIdx = i;
-          }
-        }
-
-        if (bestIdx !== -1) {
-          result.name = lineItems[bestIdx].text;
-          usedForEntity.add(bestIdx);
-        }
-      }
-
-      // 9. 会社名（屋号・ショップ名・法人格なし企業名）がまだ空の場合、残った行から補完
-      if (!result.company) {
-        for (let i = 0; i < rawLines.length; i++) {
-          if (usedForEntity.has(i)) continue;
-          const line = rawLines[i];
-          if (!/\d{4,}|@|http/i.test(line) && line.length >= 2 && line.length <= 30) {
-            result.company = line;
-            usedForEntity.add(i);
-            break;
-          }
-        }
-      }
-
-      return result;
-    }
-
-    /**
-     * 2回のOCR結果のうち、空欄の項目をもう一方の認識結果で補完マージする
-     */
-    function mergeParsedCardResults(primary, secondary) {
-      const keys = ['name', 'nameKana', 'company', 'companyKana', 'department', 'role', 'phone', 'email', 'address', 'website'];
-      const merged = { ...primary };
-      for (const k of keys) {
-        if (!merged[k] && secondary[k]) {
-          merged[k] = secondary[k];
-        }
-      }
-      const lineSet = new Set([...(primary.lines || []), ...(secondary.lines || [])]);
-      merged.lines = Array.from(lineSet);
-      return merged;
-    }
-
-    /**
-     * 画像ファイルを複数のフォールバック経路（DataURL / ObjectURL / ImageBitmap / HEIC変換）で確実に読み込む
-     */
     async function loadImageFromFile(file) {
-      // 1. DataURL経由でのデコード（iframeやWebViewでも最も安定）
       try {
         const dataUrl = await fileToDataUrl(file);
         if (dataUrl.startsWith('data:')) {
@@ -1448,12 +761,6 @@
         }
       } catch (_) {}
 
-      // 2. ObjectURL経由でのデコード
-      try {
-        return await loadImageViaObjectUrl(file);
-      } catch (_) {}
-
-      // 3. createImageBitmap経由でのデコード
       if (typeof window.createImageBitmap === 'function') {
         try {
           const bmp = await createImageBitmap(file);
@@ -1466,32 +773,10 @@
         } catch (_) {}
       }
 
-      // 4. iPhoneのHEIC/HEIF画像をWindows PC等で選んだ場合、ブラウザ内でJPEGに自動変換（外部送信なし）
-      try {
-        if (!window.heic2any) {
-          await loadExternalScriptWithFallback([
-            'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js',
-            'https://unpkg.com/heic2any@0.0.4/dist/heic2any.min.js'
-          ]);
-        }
-        if (window.heic2any) {
-          const converted = await window.heic2any({
-            blob: file,
-            toType: 'image/jpeg',
-            quality: 0.9
-          });
-          const jpegBlob = Array.isArray(converted) ? converted[0] : converted;
-          const jpegDataUrl = await fileToDataUrl(jpegBlob);
-          return await loadImageFromDataUrl(jpegDataUrl);
-        }
-      } catch (heicErr) {
-        console.warn('HEIC fallback failed:', heicErr);
-      }
-
-      throw new Error('この画像形式を読み込めませんでした（JPGまたはPNG形式でお試しください）');
+      throw new Error('画像の読み込みに失敗しました（JPGまたはPNG画像でお試しください）');
     }
 
-    function createWorkingCanvas(img, maxSide = 1400) {
+    function createWorkingCanvas(img, maxSide = 1600) {
       let w = img.naturalWidth || img.width;
       let h = img.naturalHeight || img.height;
       if (w > maxSide || h > maxSide) {
@@ -1510,9 +795,6 @@
       return canvas;
     }
 
-    /**
-     * スプレッドシートのセル上限およびブラウザ容量に収まる軽量JPEG DataURLへ圧縮する
-     */
     function compressCanvasForStorage(sourceCanvas) {
       const attempts = [
         { maxSide: 480, quality: 0.65 },
@@ -1520,18 +802,12 @@
         { maxSide: 360, quality: 0.50 },
         { maxSide: 300, quality: 0.45 }
       ];
-
       for (const { maxSide, quality } of attempts) {
         let w = sourceCanvas.width;
         let h = sourceCanvas.height;
         if (w > maxSide || h > maxSide) {
-          if (w >= h) {
-            h = Math.round((h * maxSide) / w);
-            w = maxSide;
-          } else {
-            w = Math.round((w * maxSide) / h);
-            h = maxSide;
-          }
+          if (w >= h) { h = Math.round((h * maxSide) / w); w = maxSide; }
+          else { w = Math.round((w * maxSide) / h); h = maxSide; }
         }
         const out = document.createElement('canvas');
         out.width = Math.max(1, w);
@@ -1540,25 +816,18 @@
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, out.width, out.height);
         ctx.drawImage(sourceCanvas, 0, 0, out.width, out.height);
-
         const dataUrl = out.toDataURL('image/jpeg', quality);
-        if (dataUrl.length <= MAX_IMAGE_DATA_LENGTH) {
-          return dataUrl;
-        }
+        if (dataUrl.length <= MAX_IMAGE_DATA_LENGTH) return dataUrl;
       }
-
       const tiny = document.createElement('canvas');
       tiny.width = 240;
       tiny.height = 150;
-      const tCtx = tiny.getContext('2d');
-      tCtx.fillStyle = '#ffffff';
-      tCtx.fillRect(0, 0, 240, 150);
-      tCtx.drawImage(sourceCanvas, 0, 0, 240, 150);
+      tiny.getContext('2d').drawImage(sourceCanvas, 0, 0, 240, 150);
       return tiny.toDataURL('image/jpeg', 0.4);
     }
 
     /**
-     * 画像外周（机・背景色）との色差から名刺の四角い領域をブラウザ内で自動検出する
+     * 背景（机）との色差から名刺の外枠サイズを自動検出して切り抜く
      */
     function detectCardBoundsLocally(sourceCanvas) {
       const srcW = sourceCanvas.width;
@@ -1577,65 +846,41 @@
       ctx.drawImage(sourceCanvas, 0, 0, w, h);
       const data = ctx.getImageData(0, 0, w, h).data;
 
-      // 外周ピクセルの平均色（背景色）を算出
       let rSum = 0, gSum = 0, bSum = 0, count = 0;
       const border = Math.max(2, Math.round(Math.min(w, h) * 0.04));
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           if (x < border || x >= w - border || y < border || y >= h - border) {
             const idx = (y * w + x) * 4;
-            rSum += data[idx];
-            gSum += data[idx + 1];
-            bSum += data[idx + 2];
+            rSum += data[idx]; gSum += data[idx + 1]; bSum += data[idx + 2];
             count++;
           }
         }
       }
       if (!count) return null;
-      const bgR = rSum / count;
-      const bgG = gSum / count;
-      const bgB = bSum / count;
+      const bgR = rSum / count, bgG = gSum / count, bgB = bSum / count;
 
-      // 各行・各列で背景色と異なるピクセル密度を集計
       const rowHits = new Uint16Array(h);
       const colHits = new Uint16Array(w);
-      const diffThreshold = 34;
-
       for (let y = border; y < h - border; y++) {
         for (let x = border; x < w - border; x++) {
           const idx = (y * w + x) * 4;
           const dist = Math.abs(data[idx] - bgR) + Math.abs(data[idx + 1] - bgG) + Math.abs(data[idx + 2] - bgB);
-          if (dist > diffThreshold * 2.2) {
-            rowHits[y]++;
-            colHits[x]++;
-          }
+          if (dist > 74) { rowHits[y]++; colHits[x]++; }
         }
       }
 
       const minRowHit = Math.max(4, Math.round(w * 0.14));
       const minColHit = Math.max(4, Math.round(h * 0.14));
-
       let top = -1, bottom = -1, left = -1, right = -1;
-      for (let y = 0; y < h; y++) {
-        if (rowHits[y] >= minRowHit) { top = y; break; }
-      }
-      for (let y = h - 1; y >= 0; y--) {
-        if (rowHits[y] >= minRowHit) { bottom = y; break; }
-      }
-      for (let x = 0; x < w; x++) {
-        if (colHits[x] >= minColHit) { left = x; break; }
-      }
-      for (let x = w - 1; x >= 0; x--) {
-        if (colHits[x] >= minColHit) { right = x; break; }
-      }
+      for (let y = 0; y < h; y++) { if (rowHits[y] >= minRowHit) { top = y; break; } }
+      for (let y = h - 1; y >= 0; y--) { if (rowHits[y] >= minRowHit) { bottom = y; break; } }
+      for (let x = 0; x < w; x++) { if (colHits[x] >= minColHit) { left = x; break; } }
+      for (let x = w - 1; x >= 0; x--) { if (colHits[x] >= minColHit) { right = x; break; } }
 
       if (top < 0 || left < 0 || bottom <= top || right <= left) return null;
-
-      const boxW = right - left + 1;
-      const boxH = bottom - top + 1;
+      const boxW = right - left + 1, boxH = bottom - top + 1;
       const areaRatio = (boxW * boxH) / (w * h);
-
-      // 面積が小さすぎる、または既に画面いっぱいの場合は切り抜き不要
       if (areaRatio < 0.12 || areaRatio > 0.90) return null;
 
       const padX = Math.round(boxW * 0.025);
@@ -1653,15 +898,11 @@
       };
     }
 
-    /**
-     * 指定矩形でキャンバスを切り抜く
-     */
     function cropCanvasByRect(sourceCanvas, rect) {
       const sx = Math.max(0, Math.min(sourceCanvas.width - 1, rect.x));
       const sy = Math.max(0, Math.min(sourceCanvas.height - 1, rect.y));
       const sw = Math.max(1, Math.min(sourceCanvas.width - sx, rect.width));
       const sh = Math.max(1, Math.min(sourceCanvas.height - sy, rect.height));
-
       const out = document.createElement('canvas');
       out.width = sw;
       out.height = sh;
@@ -1669,9 +910,6 @@
       return out;
     }
 
-    /**
-     * キャンバスを時計回りに90度回転する
-     */
     function rotateCanvas90(sourceCanvas) {
       const out = document.createElement('canvas');
       out.width = sourceCanvas.height;
@@ -1683,224 +921,478 @@
       return out;
     }
 
-    function formatOcrErrorMessage(err) {
-      if (!err) return '不明なエラーが発生しました';
-      if (typeof err === 'string') return err;
-      if (err.message) return err.message;
-      if (err.error && err.error.message) return err.error.message;
-      if (err.type === 'error') return 'OCRワーカーまたは辞書データの通信がブロックされました';
+    // =========================================================================
+    // ブラウザ内QRコード読み取り（vCard / MECARD / URL対応・誤字ゼロ補完）
+    // =========================================================================
+    function scanQrFromCanvas(canvas) {
+      if (typeof window.jsQR !== 'function') return null;
       try {
-        return JSON.stringify(err);
-      } catch (_) {
-        return String(err);
+        const maxSide = 900;
+        let w = canvas.width, h = canvas.height;
+        if (Math.max(w, h) > maxSide) {
+          const s = maxSide / Math.max(w, h);
+          w = Math.round(w * s);
+          h = Math.round(h * s);
+        }
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(canvas, 0, 0, w, h);
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const code = window.jsQR(imgData.data, w, h);
+        if (!code || !code.data) return null;
+
+        const raw = code.data.trim();
+        const qrFields = {};
+
+        if (/^BEGIN:VCARD/i.test(raw)) {
+          const lines = raw.split(/\r?\n/);
+          for (const l of lines) {
+            if (/^FN[;:]/i.test(l)) qrFields.name = l.split(':').slice(1).join(':').trim();
+            else if (/^N[;:]/i.test(l) && !qrFields.name) {
+              const parts = l.split(':').slice(1).join(':').split(';');
+              qrFields.name = [parts[0], parts[1]].filter(Boolean).join(' ').trim();
+            } else if (/^ORG[;:]/i.test(l)) {
+              const orgParts = l.split(':').slice(1).join(':').split(';');
+              qrFields.company = (orgParts[0] || '').trim();
+              if (orgParts[1]) qrFields.department = orgParts[1].trim();
+            } else if (/^TITLE[;:]/i.test(l)) {
+              qrFields.role = l.split(':').slice(1).join(':').trim();
+            } else if (/^TEL[;:]/i.test(l) && !/FAX/i.test(l) && !qrFields.phone) {
+              qrFields.phone = l.split(':').slice(1).join(':').trim();
+            } else if (/^EMAIL[;:]/i.test(l) && !qrFields.email) {
+              qrFields.email = l.split(':').slice(1).join(':').trim();
+            } else if (/^ADR[;:]/i.test(l) && !qrFields.address) {
+              qrFields.address = l.split(':').slice(1).join(':').replace(/;+/g, ' ').trim();
+            } else if (/^URL[;:]/i.test(l) && !qrFields.website) {
+              qrFields.website = l.split(':').slice(1).join(':').trim();
+            }
+          }
+          return qrFields;
+        }
+
+        if (/^MECARD:/i.test(raw)) {
+          const body = raw.replace(/^MECARD:/i, '');
+          body.split(';').forEach((seg) => {
+            const idx = seg.indexOf(':');
+            if (idx < 0) return;
+            const k = seg.slice(0, idx).toUpperCase();
+            const v = seg.slice(idx + 1).trim();
+            if (k === 'N') qrFields.name = v.replace(/,/g, ' ');
+            else if (k === 'SOUND') qrFields.nameKana = katakanaToHiragana(v.replace(/,/g, ' '));
+            else if (k === 'ORG') qrFields.company = v;
+            else if (k === 'TEL' && !qrFields.phone) qrFields.phone = v;
+            else if (k === 'EMAIL' && !qrFields.email) qrFields.email = v;
+            else if (k === 'ADR' && !qrFields.address) qrFields.address = v.replace(/,/g, ' ');
+            else if (k === 'URL' && !qrFields.website) qrFields.website = v;
+          });
+          return qrFields;
+        }
+
+        if (/^https?:\/\//i.test(raw)) {
+          return { website: raw };
+        }
+      } catch (e) {
+        console.warn('QR scan skipped:', e);
       }
+      return null;
+    }
+
+    // =========================================================================
+    // Googleドライブ標準OCR（GAS経由）呼び出し ＆ 日本語名刺全項目パーサー
+    // =========================================================================
+    function katakanaToHiragana(str) {
+      return String(str || '').replace(/[\u30a1-\u30f6]/g, (ch) =>
+        String.fromCharCode(ch.charCodeAt(0) - 0x60)
+      );
+    }
+
+    /**
+     * 名刺に英語表記（例: Taro Yamada / YAMADA Taro）がある場合にふりがな（ひらがな）へ自動変換する
+     */
+    function romajiToHiragana(romaji) {
+      let s = String(romaji || '').toLowerCase().trim().replace(/[-']/g, '');
+      if (!/^[a-z\s]+$/.test(s)) return '';
+      const table = [
+        ['shii', 'しい'], ['shuu', 'しゅう'], ['shou', 'しょう'], ['chuu', 'ちゅう'], ['chou', 'ちょう'],
+        ['kyou', 'きょう'], ['ryou', 'りょう'], ['hyou', 'ひょう'], ['nyou', 'にょう'], ['myou', 'みょう'],
+        ['gyou', 'ぎょう'], ['jyou', 'じょう'], ['byou', 'びょう'], ['pyou', 'ぴょう'],
+        ['sha', 'しゃ'], ['shi', 'し'], ['shu', 'しゅ'], ['she', 'しぇ'], ['sho', 'しょ'],
+        ['cha', 'ちゃ'], ['chi', 'ち'], ['chu', 'ちゅ'], ['che', 'ちぇ'], ['cho', 'ちょ'],
+        ['tsu', 'つ'], ['kya', 'きゃ'], ['kyu', 'きゅ'], ['kyo', 'きょ'],
+        ['gya', 'ぎゃ'], ['gyu', 'ぎゅ'], ['gyo', 'ぎょ'],
+        ['nya', 'にゃ'], ['nyu', 'にゅ'], ['nyo', 'にょ'],
+        ['hya', 'ひゃ'], ['hyu', 'ひゅ'], ['hyo', 'ひょ'],
+        ['bya', 'びゃ'], ['byu', 'びゅ'], ['byo', 'びょ'],
+        ['pya', 'ぴゃ'], ['pyu', 'ぴゅ'], ['pyo', 'ぴょ'],
+        ['mya', 'みゃ'], ['myu', 'みゅ'], ['myo', 'みょ'],
+        ['rya', 'りゃ'], ['ryu', 'りゅ'], ['ryo', 'りょ'],
+        ['ja', 'じゃ'], ['ji', 'じ'], ['ju', 'じゅ'], ['je', 'じぇ'], ['jo', 'じょ'],
+        ['ka', 'か'], ['ki', 'き'], ['ku', 'く'], ['ke', 'け'], ['ko', 'こ'],
+        ['sa', 'さ'], ['si', 'し'], ['su', 'す'], ['se', 'せ'], ['so', 'そ'],
+        ['ta', 'た'], ['ti', 'ち'], ['tu', 'つ'], ['te', 'て'], ['to', 'と'],
+        ['na', 'な'], ['ni', 'に'], ['nu', 'ぬ'], ['ne', 'ね'], ['no', 'の'],
+        ['ha', 'は'], ['hi', 'ひ'], ['fu', 'ふ'], ['hu', 'ふ'], ['he', 'へ'], ['ho', 'ほ'],
+        ['ma', 'ま'], ['mi', 'み'], ['mu', 'む'], ['me', 'め'], ['mo', 'も'],
+        ['ya', 'や'], ['yu', 'ゆ'], ['yo', 'よ'],
+        ['ra', 'ら'], ['ri', 'り'], ['ru', 'る'], ['re', 'れ'], ['ro', 'ろ'],
+        ['wa', 'わ'], ['wo', 'を'],
+        ['ga', 'が'], ['gi', 'ぎ'], ['gu', 'ぐ'], ['ge', 'げ'], ['go', 'ご'],
+        ['za', 'ざ'], ['zi', 'じ'], ['zu', 'ず'], ['ze', 'ぜ'], ['zo', 'ぞ'],
+        ['da', 'だ'], ['di', 'ぢ'], ['du', 'づ'], ['de', 'で'], ['do', 'ど'],
+        ['ba', 'ば'], ['bi', 'び'], ['bu', 'ぶ'], ['be', 'べ'], ['bo', 'ぼ'],
+        ['pa', 'ぱ'], ['pi', 'ぴ'], ['pu', 'ぷ'], ['pe', 'ぺ'], ['po', 'ぽ'],
+        ['a', 'あ'], ['i', 'い'], ['u', 'う'], ['e', 'え'], ['o', 'お']
+      ];
+      // 促音（っ）処理: kk, tt, ss, pp, tch
+      s = s.replace(/tch/g, 'っch').replace(/([kstpgdbzfr])\1/g, 'っ$1');
+      // 撥音（ん）処理: 子音の前の n / m
+      s = s.replace(/n(?=[bmp])/g, 'ん').replace(/m(?=[bmp])/g, 'ん');
+      for (const [rom, hira] of table) {
+        s = s.split(rom).join(hira);
+      }
+      s = s.replace(/n/g, 'ん');
+      return /^[ぁ-んー\s]+$/.test(s) ? s.replace(/\s+/g, ' ').trim() : '';
+    }
+
+    function normalizeLineText(str) {
+      return String(str || '')
+        .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
+        .replace(/㈱/g, '株式会社')
+        .replace(/㈲/g, '有限会社')
+        .replace(/[（(]\s*株\s*[)）]/g, '株式会社')
+        .replace(/[（(]\s*有\s*[)）]/g, '有限会社')
+        .replace(/[（(]\s*同\s*[)）]/g, '合同会社')
+        .replace(/℡/g, 'TEL ')
+        .replace(/[：]/g, ':')
+        .replace(/[＠]/g, '@')
+        .replace(/　/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    /**
+     * Googleドライブ標準OCRから返ってきた高精度テキストを各名刺項目へ自動識別・振り分けする
+     */
+    function parseDriveOcrBusinessCard(rawText) {
+      const result = {
+        name: '',
+        nameKana: '',
+        company: '',
+        companyKana: '',
+        department: '',
+        role: '',
+        phone: '',
+        email: '',
+        address: '',
+        website: '',
+        tag: '',
+        lines: []
+      };
+
+      const lines = String(rawText || '')
+        .split(/\r?\n/)
+        .map(normalizeLineText)
+        .filter((l) => l.length >= 2);
+
+      result.lines = lines;
+      const usedIndices = new Set();
+
+      // 1. メールアドレス
+      for (let i = 0; i < lines.length; i++) {
+        const m = lines[i].match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+        if (m && !result.email) {
+          result.email = m[0].toLowerCase();
+        }
+      }
+
+      // 2. WebサイトURL
+      for (let i = 0; i < lines.length; i++) {
+        const withoutEmail = lines[i].replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, ' ');
+        const um = withoutEmail.match(/(https?:\/\/[a-zA-Z0-9./_~:-]+|www\.[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}[a-zA-Z0-9./_~-]*)/i);
+        if (um && !result.website) {
+          let u = um[0];
+          if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+          result.website = u;
+        }
+      }
+
+      // 3. 電話番号（携帯番号・TELを優先し、FAX専用番号を除外）
+      let mobileTel = '';
+      let officeTel = '';
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i].replace(/[ー−―‐‑–—]/g, '-');
+        const isFaxOnly = /(?:FAX|ファックス|F\s*:)/i.test(l) && !/(?:TEL|電話|携帯|直通|Mobile|Phone|代表)/i.test(l);
+        if (isFaxOnly) continue;
+
+        const telPart = l.split(/(?:FAX|ファックス|F\s*:)/i)[0].replace(/〒?\s*\d{3}-\d{4}/g, ' ');
+        const matches = telPart.match(/(?:0\d{1,4}[-\s()]+\d{1,4}[-\s()]+\d{3,4}|0[789]0\d{8}|0\d{9}|\+81[-\s]?\d{1,4}[-\s]?\d{1,4}[-\s]?\d{3,4})/g);
+        if (matches) {
+          for (const rawTel of matches) {
+            const cleaned = rawTel.trim().replace(/[()\s]+/g, '-').replace(/-+/g, '-');
+            const digits = cleaned.replace(/\D/g, '');
+            if (digits.length >= 10 && digits.length <= 12) {
+              if (/^0[789]0/.test(digits) && !mobileTel) mobileTel = cleaned;
+              else if (!officeTel) officeTel = cleaned;
+            }
+          }
+        }
+      }
+      result.phone = mobileTel || officeTel;
+
+      // 4. 郵便番号・住所（複数行にわたるビル名も結合）
+      const prefRe = /(北海道|青森県|岩手県|宮城県|秋田県|山形県|福島県|茨城県|栃木県|群馬県|埼玉県|千葉県|東京都|神奈川県|新潟県|富山県|石川県|福井県|山梨県|長野県|岐阜県|静岡県|愛知県|三重県|滋賀県|京都府|大阪府|兵庫県|奈良県|和歌山県|鳥取県|島根県|岡山県|広島県|山口県|徳島県|香川県|愛媛県|高知県|福岡県|佐賀県|長崎県|熊本県|大分県|宮崎県|鹿児島県|沖縄県)/;
+      const addrLines = [];
+      const addrIdxSet = new Set();
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i].replace(/[ー−―‐]/g, '-');
+        const hasZip = /〒\s*\d{3}-\d{4}|\b\d{3}-\d{4}\b/.test(l);
+        const hasPref = prefRe.test(l);
+        const isBuildingCont = addrIdxSet.has(i - 1) && /(?:市|区|町|村|丁目|番地|\d+-\d+|ビル|タワー|マンション|階|\d+F)/i.test(l) && !/(?:TEL|FAX|Mail|http|@)/i.test(l);
+
+        if (hasZip || hasPref || isBuildingCont) {
+          let cleanedAddr = lines[i]
+            .replace(/\s*(?:TEL|FAX|Phone|Mobile|E-?mail|Mail|URL|HP|電話|携帯)[\s:0-9+()-].*$/i, '')
+            .trim();
+          if (/^\d{3}[-ー]\d{4}/.test(cleanedAddr)) cleanedAddr = '〒' + cleanedAddr;
+          if (cleanedAddr.length >= 4) {
+            addrLines.push(cleanedAddr);
+            addrIdxSet.add(i);
+            usedIndices.add(i);
+          }
+        }
+      }
+      if (addrLines.length > 0) {
+        result.address = addrLines.join(' ');
+      }
+
+      // 連絡先のみの行を除外マーク
+      for (let i = 0; i < lines.length; i++) {
+        if (usedIndices.has(i)) continue;
+        const stripped = lines[i]
+          .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '')
+          .replace(/https?:\/\/\S+|www\.\S+/gi, '')
+          .replace(/(?:TEL|FAX|Phone|Mobile|E-?mail|Mail|URL|HP|電話|携帯|直通|代表)\s*:?/gi, '')
+          .replace(/[0-9+()ー−―-\s/／.,:;]+/g, '')
+          .trim();
+        if (stripped.length <= 1) usedIndices.add(i);
+      }
+
+      const corpRe = /(株式会社|有限会社|合同会社|合資会社|一般社団法人|一般財団法人|公益社団法人|公益財団法人|医療法人|社会福祉法人|学校法人|税理士法人|弁護士法人|司法書士法人|行政書士法人|監査法人|協同組合|信用金庫|銀行|Inc\.|Corp\.|Co\.,?\s*Ltd\.|LLC)/i;
+      const roleRe = /(代表取締役社長|代表取締役|取締役副社長|取締役|執行役員|代表社員|代表理事|理事長|副理事長|学園長|病院長|院長|副院長|工場長|支店長|支社長|営業所長|所長|室長|本部長|事業部長|部長代理|部長|次長|課長代理|課長|係長|主任|店長|マネージャー|マネジャー|シニアマネージャー|ゼネラルマネージャー|ディレクター|プロデューサー|リーダー|チーフ|アドバイザー|コンサルタント|エンジニア|デザイナー|プランナー|パートナー|教授|准教授|講師|代表|社長|副社長|専務|常務|CEO|COO|CFO|CTO|CMO)/i;
+      const deptRe = /(?:[^\s]{1,14}(?:本部|事業部|営業部|開発部|企画部|総務部|人事部|経理部|広報部|技術部|製造部|管理部|推進部|システム部|デザイン部|マーケティング部|サポート部|センター|グループ|チーム|セクション|支店|支社|営業所|出張所|研究所|事務局|工場|病院|クリニック|[部課室係局]))/;
+
+      // 5. 会社名 ＆ カタカナ社名からの会社ふりがな自動生成
+      for (let i = 0; i < lines.length; i++) {
+        if (usedIndices.has(i)) continue;
+        if (corpRe.test(lines[i])) {
+          result.company = lines[i];
+          const strippedCorp = lines[i].replace(corpRe, '').trim();
+          if (/^[ァ-ヶー・\s]+$/.test(strippedCorp)) {
+            result.companyKana = katakanaToHiragana(strippedCorp.replace(/・/g, ''));
+          }
+          usedIndices.add(i);
+          break;
+        }
+      }
+
+      // ショップ・施設タグの自動推定
+      if (/カフェ|レストラン|美容|サロン|ホテル|クリニック|病院|薬局|商店|店舗|ショップ/i.test(rawText)) {
+        result.tag = 'ショップ・施設';
+      } else {
+        result.tag = '仕事・取引先';
+      }
+
+      // 6. 役職・部署（および「代表取締役 山田太郎」のような役職＋氏名の同一行分割）
+      for (let i = 0; i < lines.length; i++) {
+        if (usedIndices.has(i)) continue;
+        const line = lines[i];
+        const rMatch = line.match(roleRe);
+        if (rMatch) {
+          const roleWord = rMatch[0];
+          const before = line.slice(0, rMatch.index).trim();
+          const after = line.slice(rMatch.index + roleWord.length).trim();
+
+          if (before && deptRe.test(before) && !result.department) {
+            result.department = before;
+          }
+          if (!result.role) {
+            result.role = (!before || result.department) ? roleWord : `${before} ${roleWord}`.trim();
+          }
+          if (after) {
+            const afterCompact = after.replace(/\s+/g, '');
+            if (/^[一-龠々〆ヵヶぁ-んァ-ヶ]{2,7}$/.test(afterCompact) && !deptRe.test(afterCompact) && !roleRe.test(afterCompact)) {
+              if (!result.name) result.name = after;
+            } else if (deptRe.test(after) && !result.department) {
+              result.department = after;
+            }
+          }
+          usedIndices.add(i);
+          continue;
+        }
+
+        if (deptRe.test(line) && !result.department && line.length <= 26) {
+          result.department = line;
+          usedIndices.add(i);
+        }
+      }
+
+      // 7. ふりがな行（ひらがな・カタカナ行、またはローマ字氏名行）
+      let romajiNameCandidate = '';
+      for (let i = 0; i < lines.length; i++) {
+        if (usedIndices.has(i)) continue;
+        const line = lines[i];
+        if (/^[ぁ-んァ-ヶー\s]{3,18}$/.test(line) && !corpRe.test(line) && !roleRe.test(line)) {
+          result.nameKana = katakanaToHiragana(line);
+          usedIndices.add(i);
+          break;
+        }
+        if (/^[A-Z][a-z]+\s+[A-Z][a-z]+$/.test(line) || /^[A-Z]{2,}\s+[A-Z][a-z]+$/.test(line) || /^[A-Z][a-z]+\s+[A-Z]{2,}$/.test(line)) {
+          romajiNameCandidate = line;
+        }
+      }
+
+      // 8. 氏名検出
+      if (!result.name) {
+        for (let i = 0; i < lines.length; i++) {
+          if (usedIndices.has(i)) continue;
+          const line = lines[i];
+          if (/\d{2,}|http|www\.|@|〒/.test(line)) continue;
+          const compact = line.replace(/\s+/g, '');
+          if (/^[一-龠々〆ヵヶぁ-んァ-ヶ]{2,7}$/.test(compact) && !deptRe.test(compact) && !roleRe.test(compact)) {
+            result.name = line;
+            usedIndices.add(i);
+            break;
+          }
+        }
+      }
+
+      // ローマ字氏名が併記されていた場合、ふりがなが空なら自動でひらがな変換して補完
+      if (!result.nameKana && romajiNameCandidate) {
+        const parts = romajiNameCandidate.trim().split(/\s+/);
+        if (parts.length === 2) {
+          // 大文字側（YAMADA Taro または Taro YAMADA）を姓として先頭に並べる
+          let ordered = parts;
+          if (parts[1] === parts[1].toUpperCase() && parts[0] !== parts[0].toUpperCase()) {
+            ordered = [parts[1], parts[0]];
+          }
+          const converted = romajiToHiragana(ordered.join(' '));
+          if (converted) result.nameKana = converted;
+        }
+      }
+      if (!result.name && romajiNameCandidate) {
+        result.name = romajiNameCandidate;
+      }
+
+      // 9. 法人格のない屋号・ショップ名の補完
+      if (!result.company) {
+        for (let i = 0; i < lines.length; i++) {
+          if (usedIndices.has(i)) continue;
+          const line = lines[i];
+          if (line !== romajiNameCandidate && !/\d{4,}|@|http/i.test(line) && line.length >= 2 && line.length <= 30) {
+            result.company = line;
+            usedIndices.add(i);
+            break;
+          }
+        }
+      }
+
+      return result;
     }
 
     function showOcrErrorBox(title, detail) {
       const box = document.getElementById('ocrErrorBox');
-      const titleEl = document.getElementById('ocrErrorTitle');
-      const detailEl = document.getElementById('ocrErrorDetail');
-      if (!box) return;
-      titleEl.textContent = title;
-      detailEl.textContent = detail;
+      document.getElementById('ocrErrorTitle').textContent = title;
+      document.getElementById('ocrErrorDetail').textContent = detail;
       box.classList.remove('hidden');
       if (window.lucide) lucide.createIcons();
     }
 
     function hideOcrErrorBox() {
-      const box = document.getElementById('ocrErrorBox');
-      if (box) box.classList.add('hidden');
-    }
-
-    async function ensureTesseractLoaded() {
-      if (window.Tesseract) return;
-      await loadExternalScriptWithFallback([
-        'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
-        'https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js',
-        'https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js'
-      ]);
-      if (!window.Tesseract) {
-        throw new Error('OCRライブラリ(Tesseract.js)を読み込めませんでした。インターネット接続または社内ネットワーク制限を確認してください。');
-      }
+      document.getElementById('ocrErrorBox').classList.add('hidden');
     }
 
     /**
-     * IndexedDB制限エラーを回避（cacheMethod: 'none'）し、高精度な標準日本語辞書（4.0.0）を最優先で起動する
+     * 自分のGAS（Googleドライブ標準OCR）へ画像を送り、文字認識＆全項目への自動入力を行う
      */
-    async function createResilientOcrWorker(loggerFn) {
-      await ensureTesseractLoaded();
+    async function runGoogleDriveOcrOnCanvas(targetCanvas) {
+      const gasUrl = getGasUrl();
+      const qrResult = scanQrFromCanvas(targetCanvas);
 
-      const configs = [
-        // 構成1: 標準高精度日本語辞書（4.0.0 standard: fast版より漢字・名刺フォントの認識精度が大幅に高い）
-        {
-          langs: ['jpn', 'eng'],
-          options: {
-            langPath: 'https://tessdata.projectnaptha.com/4.0.0',
-            cacheMethod: 'none',
-            logger: loggerFn
-          }
-        },
-        // 構成2: 標準jsDelivrミラー
-        {
-          langs: ['jpn', 'eng'],
-          options: {
-            cacheMethod: 'none',
-            logger: loggerFn
-          }
-        },
-        // 構成3: unpkgワーカー + 軽量高速辞書へのフォールバック
-        {
-          langs: 'jpn+eng',
-          options: {
-            workerPath: 'https://unpkg.com/tesseract.js@5.1.1/dist/worker.min.js',
-            corePath: 'https://unpkg.com/tesseract.js-core@5.1.0',
-            langPath: 'https://tessdata.projectnaptha.com/4.0.0_fast',
-            cacheMethod: 'none',
-            logger: loggerFn
-          }
-        },
-        // 構成4: Blob Workerがセキュリティ制限されるブラウザ向け
-        {
-          langs: ['jpn', 'eng'],
-          options: {
-            cacheMethod: 'none',
-            workerBlobURL: false,
-            logger: loggerFn
-          }
+      if (!gasUrl) {
+        if (qrResult) {
+          applyParsedFieldsToForm(qrResult);
+          showToast('QRコードから連絡先を読み取りました！（文字OCRを使うには同期・OCR設定でGAS URLを登録してください）');
+        } else {
+          showOcrErrorBox(
+            'GASウェブアプリURLが未設定です',
+            '右上の「同期・OCR設定」から自分のスプレッドシートでデプロイしたGAS URLを登録すると、Googleドライブ標準OCRで自動入力されます（名刺画像の切り抜き添付は完了しています）。'
+          );
+          openSettingsModal();
         }
-      ];
-
-      let lastErr = null;
-      for (const cfg of configs) {
-        let worker = null;
-        try {
-          worker = await new Promise((resolve, reject) => {
-            let settled = false;
-            const opts = {
-              ...cfg.options,
-              errorHandler: (wErr) => {
-                console.warn('Tesseract worker errorHandler:', wErr);
-                if (!settled) {
-                  settled = true;
-                  reject(new Error(formatOcrErrorMessage(wErr)));
-                }
-              }
-            };
-            Tesseract.createWorker(cfg.langs, 1, opts)
-              .then((w) => {
-                if (!settled) {
-                  settled = true;
-                  resolve(w);
-                } else {
-                  w.terminate().catch(() => {});
-                }
-              })
-              .catch((e) => {
-                if (!settled) {
-                  settled = true;
-                  reject(e);
-                }
-              });
-          });
-          return worker;
-        } catch (err) {
-          lastErr = err;
-          console.warn('OCR worker init attempt failed, trying next mirror...', err);
-          if (worker) {
-            try { await worker.terminate(); } catch (_) {}
-          }
-        }
+        return;
       }
 
-      throw new Error(`OCR辞書の読み込みに失敗しました: ${formatOcrErrorMessage(lastErr)}`);
-    }
-
-    async function runLocalOcrOnCanvas(targetCanvas) {
       isOcrRunning = true;
       hideOcrErrorBox();
       const scanStatus = document.getElementById('scanStatus');
       const scanStatusText = document.getElementById('scanStatusText');
-      const pctEl = document.getElementById('scanProgressPct');
-      const barEl = document.getElementById('scanProgressBar');
-
       scanStatus.classList.remove('hidden');
-      scanStatusText.textContent = '照明ムラ除去＆文字くっきり補正を実行中...';
-      pctEl.textContent = '5%';
-      barEl.style.width = '5%';
+      scanStatusText.textContent = '自分のGoogleドライブ標準OCRで名刺の文字を自動認識しています...';
 
-      let worker = null;
       try {
-        const enhancedCanvas = createOcrEnhancedCanvas(targetCanvas, false);
-        const enhancedDataUrl = enhancedCanvas.toDataURL('image/png');
+        // OCR送信用の鮮明なJPEGを作成（長辺最大1400px）
+        const ocrCanvas = createWorkingCanvas(targetCanvas, 1400);
+        const jpegDataUrl = ocrCanvas.toDataURL('image/jpeg', 0.84);
+        const base64Data = jpegDataUrl.split(',')[1];
 
-        worker = await createResilientOcrWorker((m) => {
-          if (m.status === 'loading tesseract core' || m.status === 'initializing tesseract') {
-            scanStatusText.textContent = 'ブラウザ内OCRエンジンを起動中...';
-          } else if (m.status === 'loading language traineddata') {
-            const p = Math.round((m.progress || 0) * 40);
-            scanStatusText.textContent = '高精度日本語OCR辞書を読み込み中...';
-            pctEl.textContent = `${p}%`;
-            barEl.style.width = `${p}%`;
-          } else if (m.status === 'recognizing text') {
-            const p = 40 + Math.round((m.progress || 0) * 55);
-            scanStatusText.textContent = '文字サイズと配置から名刺項目を自動解析中...';
-            pctEl.textContent = `${p}%`;
-            barEl.style.width = `${p}%`;
-          }
+        const res = await fetch(gasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'ocr',
+            imageBase64: base64Data,
+            mimeType: 'image/jpeg'
+          })
         });
 
-        // PSM 6 (単一ブロックとして行構造と文字サイズbboxを正確に保つモード)
-        try {
-          await worker.setParameters({
-            tessedit_pageseg_mode: '6',
-            preserve_interword_spaces: '1'
-          });
-        } catch (paramErr) {
-          console.warn('setParameters skipped:', paramErr);
+        if (!res.ok) {
+          throw new Error(`GAS通信エラー (HTTP ${res.status})`);
         }
 
-        const firstPass = await worker.recognize(enhancedDataUrl);
-        let parsed = parseJapaneseBusinessCardText(firstPass?.data?.text || '', firstPass?.data?.lines || []);
+        const data = await res.json();
+        if (!data || data.status !== 'ok') {
+          throw new Error(data?.message || 'GAS側でOCRエラーが発生しました。「Drive API」が追加され「新しいデプロイ」が実行されているか確認してください。');
+        }
 
-        // 氏名・会社名・電話/メールの主要項目のうち埋まった数が少ない場合は、別モード(PSM 11 + 強コントラスト画像)で2パス目を実行して空欄を自動補完
-        const filledMajorCount = [parsed.name, parsed.company, parsed.phone || parsed.email, parsed.address].filter(Boolean).length;
-        if (filledMajorCount < 3) {
-          scanStatusText.textContent = '読み取りにくい文字を別コントラストで追加スキャン中...';
-          pctEl.textContent = '96%';
-          barEl.style.width = '96%';
-          try {
-            await worker.setParameters({ tessedit_pageseg_mode: '11' });
-          } catch (_) {}
-          const highContrastCanvas = createOcrEnhancedCanvas(targetCanvas, true);
-          const retry = await worker.recognize(highContrastCanvas.toDataURL('image/png'));
-          const retryParsed = parseJapaneseBusinessCardText(retry?.data?.text || '', retry?.data?.lines || []);
-          parsed = mergeParsedCardResults(parsed, retryParsed);
+        const parsed = parseDriveOcrBusinessCard(data.text || '');
+
+        // QRコードが検出されていた場合は、誤字ゼロのQR情報で上書き・補完する
+        if (qrResult) {
+          Object.keys(qrResult).forEach((k) => {
+            if (qrResult[k]) parsed[k] = qrResult[k];
+          });
         }
 
         applyParsedFieldsToForm(parsed);
         renderOcrHelperChips(parsed.lines);
 
         if (parsed.lines.length > 0) {
-          document.getElementById('ocrRawHelper').open = true;
-          showToast(`ローカルOCR完了！（${parsed.lines.length}行検出）ズレがある項目は下のチップをタップして修正できます`);
+          showToast('Googleドライブ標準OCRで名刺情報を自動入力しました！');
         } else {
-          showToast('文字を検出できませんでした。「90°回転」→「再OCR」か、下の「スマホ内蔵スキャン」をお試しください');
+          showToast('文字が見つかりませんでした。「90°回転」→「再OCR」をお試しください');
         }
-      } catch (ocrErr) {
-        const msg = formatOcrErrorMessage(ocrErr);
-        console.error('OCR execution error:', ocrErr);
+      } catch (err) {
+        console.error('Drive OCR Error:', err);
         showOcrErrorBox(
-          'OCRエンジンの読み込み・解析エラー（名刺画像の切り抜き添付は完了しています）',
-          `${msg} ※社内Wi-Fi等で外部ライブラリ通信がブロックされている場合は、下の「スマホ内蔵スキャンで一発自動入力」または手入力でそのまま画像ごと保存できます。`
+          'Googleドライブ標準OCRの呼び出しエラー（名刺画像の切り抜きは完了しています）',
+          err.message || String(err)
         );
-        showToast('OCR読込エラー（画像は切り抜き済みです）');
+        showToast('OCRエラーが発生しました（赤い案内枠を確認してください）');
       } finally {
-        if (worker) {
-          try { await worker.terminate(); } catch (_) {}
-        }
         isOcrRunning = false;
         scanStatus.classList.add('hidden');
-        barEl.style.width = '0%';
       }
     }
 
@@ -1908,19 +1400,15 @@
       if (parsed.name) document.getElementById('inputName').value = parsed.name;
       if (parsed.nameKana) document.getElementById('inputNameKana').value = parsed.nameKana;
       if (parsed.company) document.getElementById('inputCompany').value = parsed.company;
+      if (parsed.companyKana) document.getElementById('inputCompanyKana').value = parsed.companyKana;
       if (parsed.department) document.getElementById('inputDepartment').value = parsed.department;
       if (parsed.role) document.getElementById('inputRole').value = parsed.role;
       if (parsed.phone) document.getElementById('inputPhone').value = parsed.phone;
       if (parsed.email) document.getElementById('inputEmail').value = parsed.email;
       if (parsed.address) document.getElementById('inputAddress').value = parsed.address;
       if (parsed.website) document.getElementById('inputWebsite').value = parsed.website;
-
-      // もし必須の「氏名」だけ抜けていて読み取り行がある場合は、メモ欄に全文を控えとして残す
-      if (!parsed.name && parsed.lines && parsed.lines.length > 0) {
-        const memoEl = document.getElementById('inputMemo');
-        if (!memoEl.value.trim()) {
-          memoEl.value = '【OCR読み取りテキスト】\n' + parsed.lines.join('\n');
-        }
+      if (parsed.tag && TAGS.includes(parsed.tag)) {
+        document.getElementById('inputTag').value = parsed.tag;
       }
     }
 
@@ -1949,15 +1437,14 @@
       const scanStatus = document.getElementById('scanStatus');
       const scanStatusText = document.getElementById('scanStatusText');
       scanStatus.classList.remove('hidden');
-      scanStatusText.textContent = '名刺画像を読み込んでサイズを自動検出中...';
+      scanStatusText.textContent = '名刺サイズを自動検出して切り抜き中...';
 
       try {
         const img = await loadImageFromFile(file);
-        const workingCanvas = createWorkingCanvas(img, 1800);
+        const workingCanvas = createWorkingCanvas(img, 1600);
         backupFullHighCanvas = workingCanvas;
         backupFullDataUrl = compressCanvasForStorage(workingCanvas);
 
-        // 名刺の外枠をブラウザ内で自動検出して切り抜き
         const detectedRect = detectCardBoundsLocally(workingCanvas);
         if (detectedRect) {
           activeCropHighCanvas = cropCanvasByRect(workingCanvas, detectedRect);
@@ -1971,14 +1458,11 @@
           updateCroppedPreviewUI(false);
         }
 
-        // 切り抜いた名刺キャンバスに対してローカルOCRを実行
-        await runLocalOcrOnCanvas(activeCropHighCanvas);
+        await runGoogleDriveOcrOnCanvas(activeCropHighCanvas);
       } catch (err) {
         scanStatus.classList.add('hidden');
-        const msg = formatOcrErrorMessage(err);
-        console.error('Image Load Error:', err);
-        showOcrErrorBox('画像ファイルの読み込みエラー', msg);
-        showToast(`画像読み込みエラー: ${msg.slice(0, 60)}`);
+        showOcrErrorBox('画像読み込みエラー', err.message || String(err));
+        showToast('画像の読み込みに失敗しました');
       } finally {
         inputEl.value = '';
       }
@@ -2096,7 +1580,6 @@
                 <h3 class="text-lg font-bold text-slate-900 truncate mt-1">${escapeHtml(card.name)}</h3>
                 <p class="text-xs text-slate-500 truncate mt-0.5">${escapeHtml([card.department, card.role].filter(Boolean).join(' / ') || '部署・役職未登録')}</p>
               </div>
-
               <div class="space-y-1 text-xs text-slate-600 pt-2.5 border-t border-slate-100">
                 ${card.phone ? `<div class="flex items-center gap-2 truncate"><i data-lucide="phone" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i><span class="truncate">${escapeHtml(card.phone)}</span></div>` : ''}
                 ${card.email ? `<div class="flex items-center gap-2 truncate"><i data-lucide="mail" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i><span class="truncate">${escapeHtml(card.email)}</span></div>` : ''}
@@ -2138,7 +1621,7 @@
     }
 
     // =========================================================================
-    // モーダル開閉制御
+    // モーダル制御・保存・削除・テスト通信
     // =========================================================================
     function openDetailModal(id) {
       const card = cards.find((c) => c.id === id);
@@ -2220,8 +1703,6 @@
       document.getElementById('scanStatus').classList.add('hidden');
       document.getElementById('toggleOriginalImgBtn').classList.add('hidden');
       document.getElementById('ocrRawHelper').classList.add('hidden');
-      const pasteBox = document.getElementById('nativeOcrPasteBox');
-      if (pasteBox) pasteBox.value = '';
       activeCropHighCanvas = null;
       backupFullHighCanvas = null;
       backupFullDataUrl = '';
@@ -2269,7 +1750,7 @@
       if (!name) return;
 
       const cardData = {
-        id: id || 'mcl-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+        id: id || 'mcp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
         name,
         nameKana: document.getElementById('inputNameKana').value.trim(),
         tag: document.getElementById('inputTag').value,
@@ -2329,6 +1810,7 @@
 
     function openSettingsModal() {
       document.getElementById('inputGasUrl').value = getGasUrl();
+      document.getElementById('testOcrResultText').textContent = '';
       settingsModal.classList.remove('hidden');
       settingsModal.classList.add('flex');
       if (window.lucide) lucide.createIcons();
@@ -2339,8 +1821,41 @@
       settingsModal.classList.remove('flex');
     }
 
+    async function testOcrConnection() {
+      const url = document.getElementById('inputGasUrl').value.trim();
+      const resultEl = document.getElementById('testOcrResultText');
+      if (!url) {
+        resultEl.className = 'text-xs font-semibold text-red-600';
+        resultEl.textContent = '先に上の欄へGAS URLを貼り付けてください';
+        return;
+      }
+
+      resultEl.className = 'text-xs font-medium text-slate-600';
+      resultEl.textContent = '接続を確認中...';
+
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'test_ocr' })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (data && data.status === 'ok') {
+          resultEl.className = 'text-xs font-bold text-emerald-700';
+          resultEl.textContent = '✅ 接続OK！Googleドライブ標準OCRが使えます';
+        } else {
+          resultEl.className = 'text-xs font-semibold text-red-600';
+          resultEl.textContent = '⚠️ ' + (data?.message || 'Drive APIが追加されていません');
+        }
+      } catch (err) {
+        resultEl.className = 'text-xs font-semibold text-red-600';
+        resultEl.textContent = '❌ 通信エラー（URLまたは「全員」公開設定を確認してください）';
+      }
+    }
+
     // =========================================================================
-    // ユーティリティ（コピー・トースト・CSV出力）
+    // ユーティリティ（トースト・コピー・CSV出力）
     // =========================================================================
     function showToast(message) {
       const toast = document.getElementById('toast');
@@ -2349,7 +1864,7 @@
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => {
         toast.classList.add('opacity-0', 'translate-y-2');
-      }, 3000);
+      }, 3200);
     }
 
     function copyToClipboard(text, customMsg = 'クリップボードにコピーしました') {
@@ -2380,27 +1895,24 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `mycard_local_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `mycard_private_${new Date().toISOString().slice(0, 10)}.csv`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast('CSVファイルを出力しました');
+      showToast('CSVファイルをダウンロードしました');
     }
 
     // =========================================================================
-    // イベントバインド
+    // イベント登録
     // =========================================================================
     function bindEvents() {
       document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
       document.getElementById('bannerOpenSettingsBtn').addEventListener('click', openSettingsModal);
       document.getElementById('closeSettingsBtn').addEventListener('click', closeSettingsModal);
       document.getElementById('cancelSettingsBtn').addEventListener('click', closeSettingsModal);
+      document.getElementById('testOcrConnBtn').addEventListener('click', testOcrConnection);
       document.getElementById('syncNowBtn').addEventListener('click', () => syncFromSheet(true));
-
-      document.getElementById('copyGasCodeBtn').addEventListener('click', () => {
-        copyToClipboard(GAS_SCRIPT_TEMPLATE, 'GASコードをコピーしました！Apps Scriptのコード.gsに貼り付けてください');
-      });
 
       document.getElementById('saveSettingsBtn').addEventListener('click', () => {
         const gasUrl = document.getElementById('inputGasUrl').value.trim();
@@ -2411,18 +1923,19 @@
         closeSettingsModal();
 
         if (gasUrl) {
-          showToast('連携URLを保存しました。スプレッドシートと同期します...');
+          showToast('設定を保存しました。スプレッドシートと同期します...');
           syncFromSheet(true);
         } else {
-          showToast('設定を保存しました（端末内保存モード）');
+          showToast('連携URLをクリアしました');
         }
       });
 
       document.getElementById('clearSettingsBtn').addEventListener('click', () => {
         safeStorageRemove(GAS_URL_STORAGE_KEY);
         document.getElementById('inputGasUrl').value = '';
+        document.getElementById('testOcrResultText').textContent = '';
         updateSyncIndicators();
-        showToast('連携URLをクリアしました');
+        showToast('URLをクリアしました');
       });
 
       searchInput.addEventListener('input', (e) => {
@@ -2483,24 +1996,20 @@
       document.getElementById('cameraInput').addEventListener('change', handleImageSelected);
       document.getElementById('fileInput').addEventListener('change', handleImageSelected);
 
-      // 自動切り抜き⇔全体画像の切り替え
       document.getElementById('toggleOriginalImgBtn').addEventListener('click', () => {
         if (!backupFullDataUrl) return;
         const tmpUrl = currentCroppedDataUrl;
         currentCroppedDataUrl = backupFullDataUrl;
         backupFullDataUrl = tmpUrl;
-
         if (backupFullHighCanvas) {
           const tmpCanvas = activeCropHighCanvas;
           activeCropHighCanvas = backupFullHighCanvas;
           backupFullHighCanvas = tmpCanvas;
         }
-
         usingFullImage = !usingFullImage;
         updateCroppedPreviewUI(true);
       });
 
-      // 90度回転
       document.getElementById('rotateImgBtn').addEventListener('click', async () => {
         if (!currentCroppedDataUrl || isOcrRunning) return;
         try {
@@ -2509,8 +2018,7 @@
             currentCroppedDataUrl = compressCanvasForStorage(activeCropHighCanvas);
           } else {
             const img = await loadImageFromDataUrl(currentCroppedDataUrl);
-            const c = createWorkingCanvas(img, 800);
-            const rotated = rotateCanvas90(c);
+            const rotated = rotateCanvas90(createWorkingCanvas(img, 1000));
             activeCropHighCanvas = rotated;
             currentCroppedDataUrl = compressCanvasForStorage(rotated);
           }
@@ -2520,23 +2028,21 @@
         }
       });
 
-      // 現在の向き・画像で再OCR
       document.getElementById('rerunOcrBtn').addEventListener('click', async () => {
         if (!currentCroppedDataUrl || isOcrRunning) return;
         try {
           let target = activeCropHighCanvas;
           if (!target) {
             const img = await loadImageFromDataUrl(currentCroppedDataUrl);
-            target = createWorkingCanvas(img, 1000);
+            target = createWorkingCanvas(img, 1200);
           }
-          await runLocalOcrOnCanvas(target);
+          await runGoogleDriveOcrOnCanvas(target);
         } catch (err) {
           console.error(err);
           showToast('再OCRに失敗しました');
         }
       });
 
-      // 画像削除
       document.getElementById('removeImgBtn').addEventListener('click', () => {
         currentCroppedDataUrl = '';
         backupFullDataUrl = '';
@@ -2545,7 +2051,6 @@
         updateCroppedPreviewUI(false);
       });
 
-      // 読み取り行チップをタップして指定フィールドへ即座に反映
       document.getElementById('ocrLinesChips').addEventListener('click', (e) => {
         const chip = e.target.closest('.ocr-chip');
         if (!chip) return;
@@ -2553,27 +2058,12 @@
         const targetId = document.getElementById('chipTargetSelect').value;
         const targetEl = document.getElementById(targetId);
         if (!targetEl) return;
-
         if (targetId === 'inputMemo' && targetEl.value.trim()) {
           targetEl.value = targetEl.value.trim() + '\n' + text;
         } else {
           targetEl.value = text;
         }
-        showToast('選択した項目にテキストを反映しました');
-      });
-
-      // スマホ内蔵OCR（テキストスキャン・貼り付け）からの一発自動振り分け
-      document.getElementById('applyNativeOcrBtn').addEventListener('click', () => {
-        const text = document.getElementById('nativeOcrPasteBox').value.trim();
-        if (!text) {
-          showToast('先に上の枠をタップして名刺テキストをスキャンまたは貼り付けてください');
-          return;
-        }
-        const parsed = parseJapaneseBusinessCardText(text);
-        applyParsedFieldsToForm(parsed);
-        renderOcrHelperChips(parsed.lines);
-        document.getElementById('ocrRawHelper').open = true;
-        showToast('スキャンしたテキストから各項目へ自動入力しました！');
+        showToast('選択した欄にテキストを反映しました');
       });
 
       cardForm.addEventListener('submit', handleFormSubmit);
